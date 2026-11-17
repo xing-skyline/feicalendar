@@ -27,6 +27,20 @@ import {
 
 const bytes = Buffer.from("fixture portable download");
 const digest = createHash("sha256").update(bytes).digest("hex");
+test("macOS updates select the matching architecture archive", () => {
+  const data = release();
+  for (const arch of ["arm64", "x64"]) {
+    const name = `FeiCalendar-0.5.0-mac-${arch}.zip`;
+    data.assets.push({
+      ...data.assets[0],
+      name,
+      browser_download_url: `https://github.com/xing-skyline/feicalendar/releases/download/v0.5.0/${name}`,
+    });
+    assert.equal(parseRelease(data, `mac-${arch}.zip`).asset.name, name);
+  }
+  assert.equal(parseRelease(data).asset.name, "FeiCalendar-0.5.0-win-x64.exe");
+  assert.throws(() => parseRelease(release(), "mac-arm64.zip"));
+});
 function release() {
   return {
     tag_name: "v0.5.0",
@@ -131,7 +145,10 @@ test("download follows trusted redirects, verifies the whole payload and coalesc
     path.join(directory, "updates", "FeiCalendar-0.5.0-win-x64.exe"),
     "changed after download",
   );
-  await assert.rejects(updater.prepareInstall(), /文件已变化/);
+  await assert.rejects(
+    updater.prepareInstall(),
+    process.platform === "win32" ? /文件已变化/ : /请使用 Windows 便携版/,
+  );
 });
 
 test("corrupt download and untrusted redirects leave no installable partial file; retries work", async (t) => {

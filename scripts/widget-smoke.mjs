@@ -66,7 +66,10 @@ try {
   panel.on("pageerror", (error) => errors.push(error.message));
   await expect(panel.locator(".desktop-panel")).toBeVisible();
   await expect(panel.locator(".desktop-week")).toHaveCount(6);
-  for (const mode of ["floating", "topmost", "embedded"]) {
+  const modes = process.platform === "win32"
+    ? ["floating", "topmost", "embedded"]
+    : ["floating", "topmost", "floating"];
+  for (const mode of modes) {
     await page.getByLabel("桌面窗口模式").selectOption(mode);
     await expect
       .poll(() => page.evaluate(() => window.calendar.desktopStatus()))
@@ -308,7 +311,7 @@ try {
   expect(saved.events).toHaveLength(1);
   expect(saved.settings.autoCheckUpdates).toBe(false);
   console.log(
-    "PASS native desktop embedding, month/agenda, color/theme/opacity, shared CRUD, tray hide/show, teaching weeks and restart persistence",
+    `PASS desktop panel (${expectedEmbedded}), month/agenda, color/theme/opacity, shared CRUD, tray hide/show, teaching weeks and restart persistence`,
   );
 } finally {
   await application?.close();

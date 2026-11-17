@@ -40,7 +40,8 @@ for (const [directory, info] of dependencies) {
     `License identifier — ${info.license}`,
   );
   for (const file of files.sort()) {
-    const content = await readFile(path.join(licenseDirectory, file), "utf8");
+    const content = (await readFile(path.join(licenseDirectory, file), "utf8"))
+      .replace(/\r\n/g, "\n");
     sections.push(`### ${file}`, `\`\`\`text\n${content.trim()}\n\`\`\``);
   }
 }

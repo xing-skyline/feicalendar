@@ -350,6 +350,7 @@ export interface BackupPreview {
 }
 
 export interface DesktopAPI {
+  readonly platform: string;
   oauthConnect(input: OAuthInput): Promise<AppSnapshot>;
   oauthCancel(): Promise<void>;
   saveSemester(value: Semester, activate: boolean): Promise<AppSnapshot>;

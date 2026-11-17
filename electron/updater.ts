@@ -57,7 +57,7 @@ export function trustedDownload(input: string) {
   throw new Error("更新下载地址不可信");
 }
 
-export function parseRelease(value: unknown): Release {
+export function parseRelease(value: unknown, assetSuffix = "win-x64.exe"): Release {
   const data = value as Record<string, unknown>;
   if (
     !data ||
@@ -70,7 +70,7 @@ export function parseRelease(value: unknown): Release {
   const version = data.tag_name.replace(/^v/, "");
   if (!Array.isArray(data.assets)) throw new Error("此版本尚未上传便携版文件");
   const asset = data.assets.find(
-    (item) => item?.name === `FeiCalendar-${version}-win-x64.exe`,
+    (item) => item?.name === `FeiCalendar-${version}-${assetSuffix}`,
   ) as Asset | undefined;
   if (
     !asset ||
@@ -78,7 +78,7 @@ export function parseRelease(value: unknown): Release {
     asset.size <= 0 ||
     asset.size > MAX_DOWNLOAD
   )
-    throw new Error("此版本缺少有效的 Windows x64 便携版");
+    throw new Error(`此版本缺少有效的 ${assetSuffix} 发行文件`);
   trustedDownload(asset.browser_download_url);
   // The first hop must belong to this project's release, not just a GitHub CDN.
   if (!asset.browser_download_url.startsWith(`${RELEASE_PREFIX}download/`))
@@ -179,6 +179,7 @@ export class PortableUpdater {
       directory: string;
       version: string;
       executable?: string;
+      assetSuffix?: string;
       changed: (state: UpdateStatus) => void;
       fetch?: typeof fetch;
     },
@@ -290,6 +291,7 @@ export class PortableUpdater {
       this.set({ phase: "checking", error: undefined, progress: undefined });
       const release = parseRelease(
         JSON.parse(await this.small(RELEASE_API, 1024 * 1024, true)),
+        this.options.assetSuffix,
       );
       this.release = release;
       const newer = compareVersions(release.version, this.options.version) > 0;

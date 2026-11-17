@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { DesktopAPI } from "../src/shared/types";
 
 const api: DesktopAPI = {
+  platform: process.platform,
   oauthConnect: (input) => ipcRenderer.invoke("calendar:oauth-connect", input),
   oauthCancel: () => ipcRenderer.invoke("calendar:oauth-cancel"),
   saveSemester: (value, activate) =>

@@ -265,7 +265,7 @@ export default function App() {
       )
         return;
       if (editor || settingsTab || calendarForm) return;
-      if (event.ctrlKey && event.key.toLowerCase() === "z") {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
         void window.calendar.undoChange().then(setSnapshot).catch(showError);
         return;

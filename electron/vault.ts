@@ -24,7 +24,7 @@ export class CredentialVault implements Vault {
       throw error;
     }
     if (!safeStorage.isEncryptionAvailable())
-      throw new Error("Windows 凭据加密暂不可用，请重新登录系统后重试。");
+      throw new Error("系统凭据加密暂不可用，请解锁钥匙串或重新登录系统后重试。");
     const parsed = JSON.parse(safeStorage.decryptString(buffer));
     this.cache = structuredClone(parsed);
     return parsed;
@@ -32,7 +32,7 @@ export class CredentialVault implements Vault {
 
   private async save(value: Record<string, Connection>) {
     if (!safeStorage.isEncryptionAvailable())
-      throw new Error("Windows 凭据加密暂不可用，连接尚未保存。");
+      throw new Error("系统凭据加密暂不可用，连接尚未保存。");
     await writeFile(
       `${this.file}.tmp`,
       safeStorage.encryptString(JSON.stringify(value)),

@@ -14,8 +14,10 @@
     "test": "tsx --test tests/*.test.ts",
     "check": "tsc --noEmit",
     "dist": "npm run build && electron-builder --win portable --x64 && npm run test:icons",
+    "dist:mac": "npm run build && electron-builder --mac zip --publish never",
     "test:desktop": "node scripts/smoke.mjs",
     "test:portable": "node scripts/portable-smoke.mjs",
+    "test:mac": "node scripts/macos-smoke.mjs",
     "test:widget": "node scripts/widget-smoke.mjs",
     "licenses": "node scripts/generate-notices.mjs",
     "test:icons": "node scripts/check-icons.mjs",
@@ -95,6 +97,14 @@
       "artifactName": "FeiCalendar-${version}-win-x64.exe",
       "icon": "build/icon.ico",
       "signExecutable": false
+    },
+    "mac": {
+      "target": "zip",
+      "artifactName": "FeiCalendar-${version}-mac-${arch}.zip",
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "hardenedRuntime": false
     },
     "copyright": "Copyright © 2026 xing-skyline and FeiCalendar contributors"
   },

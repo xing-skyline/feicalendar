@@ -2,7 +2,7 @@
 
 # 飞历 FeiCalendar
 
-飞历是一款面向 Windows 的开源桌面日历，用于安排工作、学习和个人生活。支持日、三日、周、月、年与日程列表六种视图，可自定义教学周，并让本地日历、Google、Outlook、CalDAV、WebDAV 网盘、ICS 订阅和飞书日历在同一个窗口中同时使用。
+飞历是一款支持 Windows 和 macOS 的开源桌面日历，用于安排工作、学习和个人生活。支持日、三日、周、月、年与日程列表六种视图，可自定义教学周，并让本地日历、Google、Outlook、CalDAV、WebDAV 网盘、ICS 订阅和飞书日历在同一个窗口中同时使用。
 
 日程先保存在本机。需要多端同步时，可以按自己的设备和服务选择连接方式，也可以同时启用多个来源。
 
@@ -11,6 +11,8 @@
 0.5.3 完成苹果风格桌面界面改版与运行资源优化，并包含快捷录入、提醒中心、桌面大月历、待办排期、课程表、农历纪念日、批量操作、导入打印及 Google / Microsoft 日历连接。后续开发安排与已知范围见开发进度文档。[开发进度](docs/DEVELOPMENT_STATUS.md) · [更新日志](CHANGELOG.md)
 
 ## 快速开始
+
+### Windows
 
 1. 在 Releases 下载 `FeiCalendar-0.5.3-win-x64.exe`，放到准备长期使用的文件夹。
 2. 双击启动。首次运行需要等待程序解包，运行环境已随便携版提供。
@@ -27,6 +29,18 @@ Get-FileHash .\FeiCalendar-0.5.3-win-x64.exe -Algorithm SHA256
 便携版可以移动、改名后启动。数据按当前 Windows 用户保存在 `%APPDATA%\FeiCalendar`。移动 EXE 后再次运行，会更新开始菜单中的飞历入口和任务栏重启路径。换一台电脑时，需在新设备上配置连接。
 
 从 0.5.1 起，可在“设置 → 软件更新”或托盘右键菜单中检查新版、下载并执行升级。0.4.x 用户先退出旧版，再下载运行最新版，以启用后续应用内升级。项目源码目录中的 `启动飞历.cmd` 也可用于启动对应版本。
+
+### macOS
+
+将 `FeiCalendar-0.5.3-mac-arm64.zip` 解压后，双击 `FeiCalendar.app`。`arm64` 适用于 Apple Silicon（M 系列芯片）。应用包含 Electron 和对应架构的飞书组件，运行时无需安装 Node.js。可以将 `.app` 放在自选文件夹或“应用程序”中。
+
+数据保存在 `~/Library/Application Support/FeiCalendar`。关闭主窗口后可通过菜单栏图标或 Dock 恢复。`Command+Option+N` 打开快捷录入，`Command+,` 打开设置，`Command+Q` 退出应用。
+
+首次保存日历连接时，按系统提示允许飞历访问钥匙串，用于加密本机连接凭据。
+
+macOS 桌面日历支持普通浮窗和始终置顶。设置中保留的 Windows 桌面嵌入配置在 Mac 上使用浮窗显示。新版可从发布页下载对应芯片的 ZIP，退出飞历后替换 `.app`。
+
+本地构建产物位于 `release/`，源码目录的 `启动飞历.command` 优先打开已构建的应用。当前 Mac 构建未配置 Developer ID 签名和 Apple 公证，网络下载后如被系统阻止，可在“系统设置 → 隐私与安全性”查看“仍要打开”。
 
 ## 日历与日程
 
@@ -50,7 +64,7 @@ Get-FileHash .\FeiCalendar-0.5.3-win-x64.exe -Algorithm SHA256
 - 点击托盘图标或右键选择“打开飞历”，恢复窗口。
 - 右键选择“退出飞历”，完成已进入执行队列的操作后结束程序。
 - 关闭“最小化到托盘”选项后，窗口叉号会退出应用。
-- 桌面提醒在飞历运行期间生效，并受 Windows 通知和专注设置影响。
+- 桌面提醒在飞历运行期间生效，并受系统通知和专注设置影响。
 
 ### 显示与默认值
 
@@ -166,7 +180,7 @@ git push origin main --follow-tags
 | Google Calendar                     | 支持 | 授权写入时支持       | Google 日历及接入同一账号的客户端         |
 | Outlook / Microsoft 365              | 支持 | 授权写入时支持       | Outlook 日历及接入同一账号的客户端        |
 | 通用 CalDAV、iCloud、Nextcloud / NAS | 支持 | 服务端授权写入时支持 | 电脑和手机连接同一 CalDAV 日历            |
-| WebDAV 网盘                          | 支持 | 支持                 | 多台 Windows 电脑上的飞历共享同一同步文件 |
+| WebDAV 网盘                          | 支持 | 支持                 | Windows 和 Mac 上的飞历共享同一同步文件 |
 | ICS / Webcal 订阅                    | 支持 | 只读                 | 从提供者的订阅链接更新                    |
 | 飞书账号                             | 支持 | 支持                 | 飞历与飞书桌面端、手机端使用同一日历      |
 | 飞书 CalDAV 订阅                     | 支持 | 只读                 | 通过飞书提供的订阅配置读取                |
@@ -374,6 +388,8 @@ npm run dev
 | `npm run build`         | 汇集第三方许可，构建界面与 Electron 主进程             |
 | `npm run test:desktop`  | 独立数据目录中的桌面交互、六种视图、教学周和多连接验证 |
 | `npm run dist`          | 构建 Windows x64 便携版，并检查内外层 EXE 图标资源     |
+| `npm run dist:mac`      | 在 Mac 上构建本机架构的 `.app` 和 ZIP，包含飞书组件 |
+| `npm run test:mac`      | 检查 Mac 应用移入中文和空格路径后的独立运行与桌面功能 |
 | `npm run test:icons`    | 比较便携启动器与应用 EXE 的全部图标尺寸                |
 | `npm run test:portable` | 独立中文路径、系统 PATH、移动改名与重启验证            |
 | `npm run test:widget`   | 桌面嵌入、托盘开关、外观、日程联动与重启恢复验证       |
@@ -398,7 +414,7 @@ release/           本地构建输出，由 Git 忽略
 
 ## 参与开发
 
-欢迎提交问题和 Pull Request。问题反馈请提供飞历版本、Windows 版本、同步服务类型、复现步骤和经过脱敏的错误信息。提交界面截图前检查日程和账号内容。
+欢迎提交问题和 Pull Request。问题反馈请提供飞历版本、操作系统版本、芯片架构、同步服务类型、复现步骤和经过脱敏的错误信息。提交界面截图前检查日程和账号内容。
 
 开发修改可先运行类型检查与单元测试。涉及桌面交互或打包时，再运行对应的桌面或便携验证。修改依赖后执行 `npm run licenses`，使第三方许可随发行版本更新。
 

@@ -2457,7 +2457,7 @@ kbd {
   }
   .view-tabs button {
     padding: 5px 9px;
-    min-height: 32px;
+    min-height: 36px;
     font-size: 11.5px;
   }
   .teaching-week-summary {

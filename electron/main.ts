@@ -9,6 +9,7 @@ import {
   Tray,
   globalShortcut,
   screen,
+  nativeImage,
 } from "electron";
 import path from "node:path";
 import { existsSync, watch } from "node:fs";
@@ -55,6 +56,7 @@ function showWindow() {
   window?.focus();
 }
 app.on("second-instance", showWindow);
+app.on("activate", showWindow);
 app.on("before-quit", () => {
   quitting = true;
 });
@@ -155,6 +157,8 @@ async function main() {
   const updater = new PortableUpdater({
     directory,
     version: app.getVersion(),
+    assetSuffix:
+      process.platform === "darwin" ? `mac-${process.arch}.zip` : "win-x64.exe",
     executable: app.isPackaged
       ? process.env.PORTABLE_EXECUTABLE_FILE
       : undefined,
@@ -177,15 +181,16 @@ async function main() {
     window?.webContents.send("calendar:navigate", target);
   };
   app.once("will-quit", () => desktop.dispose());
+  const binaryName = process.platform === "win32" ? "lark-cli.exe" : "lark-cli";
   const binary = app.isPackaged
-    ? path.join(process.resourcesPath, "lark-cli", "bin", "lark-cli.exe")
+    ? path.join(process.resourcesPath, "lark-cli", "bin", binaryName)
     : path.join(
         app.getAppPath(),
         "node_modules",
         "@larksuite",
         "cli",
         "bin",
-        "lark-cli.exe",
+        binaryName,
       );
   const feishu = new FeishuClient(binary);
   const vault = new CredentialVault(directory);
@@ -1166,7 +1171,13 @@ async function main() {
     }
     checkReminders();
   }, 15_000);
-  tray = new Tray(shellIcon);
+  const trayIcon =
+    process.platform === "darwin"
+      ? nativeImage
+          .createFromPath(path.join(app.getAppPath(), "build", "icon.png"))
+          .resize({ width: 18, height: 18 })
+      : shellIcon;
+  tray = new Tray(trayIcon);
   tray.setToolTip("飞历 FeiCalendar");
   const exitApp = async () => {
     if (quitting) return;
@@ -1179,6 +1190,34 @@ async function main() {
     await service.exclusive(async () => {});
     app.quit();
   };
+  if (process.platform === "darwin") {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      {
+        label: "飞历",
+        submenu: [
+          { role: "about" },
+          { type: "separator" },
+          {
+            label: "设置…",
+            accelerator: "Cmd+,",
+            click: () => navigate({ settings: "general" }),
+          },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "unhide" },
+          { type: "separator" },
+          {
+            label: "退出飞历",
+            accelerator: "Cmd+Q",
+            click: () => { void exitApp(); },
+          },
+        ],
+      },
+      { role: "editMenu" },
+      { role: "windowMenu" },
+    ]));
+  }
   refreshTray = () =>
     tray?.setContextMenu(
       Menu.buildFromTemplate([

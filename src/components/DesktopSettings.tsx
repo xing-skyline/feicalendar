@@ -12,16 +12,17 @@ export default function DesktopSettings({
 }) {
   const [status, setStatus] =
     useState<Awaited<ReturnType<typeof window.calendar.desktopStatus>>>();
-  const [opacity, setOpacity] = useState(settings.desktopOpacity);
+  const [opacityDraft, setOpacityDraft] = useState<number>();
+  const opacity = opacityDraft ?? settings.desktopOpacity;
+  const saveOpacity = async (value: number) => {
+    await configure({ desktopOpacity: value });
+    setOpacityDraft((current) => current === value ? undefined : current);
+  };
   const [color, setColor] = useState(settings.desktopColor);
   const [displays, setDisplays] = useState<{ id: string; label: string }[]>([]);
   useEffect(() => {
     void window.calendar.displays().then(setDisplays);
   }, []);
-  useEffect(
-    () => setOpacity(settings.desktopOpacity),
-    [settings.desktopOpacity],
-  );
   useEffect(() => setColor(settings.desktopColor), [settings.desktopColor]);
   useEffect(() => {
     const refresh = () => {
@@ -63,7 +64,7 @@ export default function DesktopSettings({
           {status?.mode === "embedded"
             ? "已嵌入 Windows 桌面"
             : status?.mode === "floating"
-              ? settings.desktopMode === "embedded"
+              ? settings.desktopMode === "embedded" && window.calendar.platform === "win32"
                 ? "当前桌面环境使用独立面板，系统桌面恢复后会重新尝试嵌入"
                 : "当前使用浮动面板"
               : "正在打开桌面日历…"}
@@ -99,7 +100,9 @@ export default function DesktopSettings({
             })
           }
         >
-          <option value="embedded">嵌入桌面</option>
+          <option value="embedded" disabled={window.calendar.platform !== "win32"}>
+            嵌入桌面（Windows）
+          </option>
           <option value="floating">普通浮窗</option>
           <option value="topmost">始终置顶浮窗</option>
         </select>
@@ -259,16 +262,12 @@ export default function DesktopSettings({
             max="100"
             aria-label="桌面背景不透明度"
             value={opacity}
-            onChange={(event) => setOpacity(Number(event.target.value))}
+            onChange={(event) => setOpacityDraft(Number(event.target.value))}
             onPointerUp={(event) =>
-              void configure({
-                desktopOpacity: Number(event.currentTarget.value),
-              })
+              void saveOpacity(Number(event.currentTarget.value))
             }
             onKeyUp={(event) =>
-              void configure({
-                desktopOpacity: Number(event.currentTarget.value),
-              })
+              void saveOpacity(Number(event.currentTarget.value))
             }
           />
           <output>{opacity}%</output>

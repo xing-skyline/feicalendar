@@ -40,7 +40,7 @@ export function emptyState(): AppSnapshot {
       closeToTray: true,
       desktopEnabled: false,
       desktopView: "month",
-      desktopMode: "embedded",
+      desktopMode: process.platform === "win32" ? "embedded" : "floating",
       desktopDisplay: "",
       desktopCalendarIds: null,
       desktopFontSize: 13,
