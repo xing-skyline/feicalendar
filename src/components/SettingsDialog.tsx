@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { version } from "../../package.json";
 import {
   X,
@@ -22,14 +22,15 @@ import type {
   Connection,
 } from "../shared/types";
 import { hourTime } from "../shared/dates";
-import DesktopSettings from "./DesktopSettings";
-import UpdateSettings from "./UpdateSettings";
-import CaptureSettings from "./CaptureSettings";
-import ReminderCenter from "./ReminderCenter";
-import RecoverySettings from "./RecoverySettings";
-import HolidaySettings from "./HolidaySettings";
-import CourseSettings from "./CourseSettings";
-import OAuthConnections from "./OAuthConnections";
+
+const DesktopSettings = lazy(() => import("./DesktopSettings"));
+const UpdateSettings = lazy(() => import("./UpdateSettings"));
+const CaptureSettings = lazy(() => import("./CaptureSettings"));
+const ReminderCenter = lazy(() => import("./ReminderCenter"));
+const RecoverySettings = lazy(() => import("./RecoverySettings"));
+const HolidaySettings = lazy(() => import("./HolidaySettings"));
+const CourseSettings = lazy(() => import("./CourseSettings"));
+const OAuthConnections = lazy(() => import("./OAuthConnections"));
 
 const connectionPresets = [
   { name: "通用 CalDAV", kind: "caldav", url: "", readOnly: false },
@@ -225,6 +226,7 @@ export default function SettingsDialog({
             <div className="settings-version">FeiCalendar {version}</div>
           </nav>
           <div className="settings-content">
+            <Suspense fallback={null}>
             {tab === "courses" && (
               <CourseSettings snapshot={snapshot} update={update} />
             )}
@@ -1213,6 +1215,7 @@ export default function SettingsDialog({
                 {notice}
               </p>
             )}
+            </Suspense>
           </div>
         </div>
       </section>

@@ -26,7 +26,7 @@ import { PortableUpdater } from "./updater";
 import { Backups, encryptBackup, decryptBackup } from "./backups";
 import { exportICS } from "./subscriptions";
 import { expandLocalEvents } from "../src/shared/recurrence";
-import type { CalendarEvent, Connection, DateRange } from "../src/shared/types";
+import type { CalendarEvent, CalendarNavigation, Connection, DateRange, TrayView } from "../src/shared/types";
 import {
   text,
   id,
@@ -43,20 +43,26 @@ import { OAuthAuthorization } from "./oauth";
 
 app.setName("FeiCalendar");
 app.setAppUserModelId("cn.xingskyline.feicalendar");
+// Lean Chromium & V8 runtime profile: disable unused browser subsystems and shrink heap overhead.
+app.commandLine.appendSwitch(
+  "disable-features",
+  "Translate,BackForwardCache,MediaRouter,OptimizationHints,AutofillServerCommunication,HeavyAdIntervention,HardwareMediaKeyHandling,WebGPU",
+);
+app.commandLine.appendSwitch("disable-background-networking");
+app.commandLine.appendSwitch("disable-component-update");
+app.commandLine.appendSwitch("disable-sync");
+app.commandLine.appendSwitch("disable-extensions");
+app.commandLine.appendSwitch("disable-default-apps");
+app.commandLine.appendSwitch("disable-speech-api");
+app.commandLine.appendSwitch("disable-domain-reliability");
+app.commandLine.appendSwitch("disable-gpu-shader-disk-cache");
+app.commandLine.appendSwitch("js-flags", "--max-old-space-size=128 --optimize-for-size");
 if (process.env.FEICALENDAR_DATA_DIR)
   app.setPath("userData", process.env.FEICALENDAR_DATA_DIR);
 const hasLock = app.requestSingleInstanceLock();
 if (!hasLock) app.quit();
-let window: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
-function showWindow() {
-  if (window?.isMinimized()) window.restore();
-  window?.show();
-  window?.focus();
-}
-app.on("second-instance", showWindow);
-app.on("activate", showWindow);
 app.on("before-quit", () => {
   quitting = true;
 });
@@ -66,6 +72,37 @@ app.on("will-quit", () => {
 });
 
 async function main() {
+  let window: BrowserWindow | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let trayGeneration = 0;
+  let inTray = false;
+  let navigationReady = false;
+  let savedView: TrayView | undefined;
+  let savedBounds: Electron.Rectangle | undefined;
+  let wasMaximized = false;
+  let pendingNavigation: CalendarNavigation | undefined;
+
+  function showWindow() {
+    if (quitting) return;
+    clearTimeout(idleTimer);
+    inTray = false;
+    ++trayGeneration;
+    if (!window) {
+      void createMainWindow().catch((error) => {
+        if (!quitting) dialog.showErrorBox("无法打开飞历窗口", String(error.message));
+      });
+    } else {
+      if (window.isMinimized()) window.restore();
+      window.show();
+      window.focus();
+    }
+  }
+  function deliverNavigation() {
+    if (window && navigationReady && pendingNavigation) {
+      window.webContents.send("calendar:navigate", pendingNavigation);
+      pendingNavigation = undefined;
+    }
+  }
   const directory = app.getPath("userData");
   const store = new Store(directory);
   await store.load();
@@ -95,13 +132,14 @@ async function main() {
         frame: false,
         alwaysOnTop: true,
         skipTaskbar: true,
-        backgroundColor: "#f5f5f7",
+        backgroundColor: "#f4f9ff",
         webPreferences: {
           preload: path.join(__dirname, "preload.cjs"),
           contextIsolation: true,
           nodeIntegration: false,
           sandbox: true,
           spellcheck: false,
+          backgroundThrottling: true,
         },
       });
       capture.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -172,13 +210,10 @@ async function main() {
       if (target && !target.isDestroyed())
         target.webContents.send(channel, value);
   };
-  const navigate = (target: {
-    settings?: string;
-    event?: CalendarEvent;
-    date?: string;
-  }) => {
+  const navigate = (target: CalendarNavigation) => {
+    pendingNavigation = target;
     showWindow();
-    window?.webContents.send("calendar:navigate", target);
+    deliverNavigation();
   };
   app.once("will-quit", () => desktop.dispose());
   const binaryName = process.platform === "win32" ? "lark-cli.exe" : "lark-cli";
@@ -982,117 +1017,154 @@ async function main() {
     process.env.FEICALENDAR_DISABLE_NOTIFICATIONS !== "1" &&
     Notification.isSupported();
 
-  window = new BrowserWindow({
-    width: 1500,
-    height: 950,
-    minWidth: 1050,
-    minHeight: 700,
-    frame: false,
-    show: false,
-    backgroundColor: "#f8f9fc",
-    title: "飞历 FeiCalendar",
-    icon: path.join(app.getAppPath(), "build", "icon.png"),
-    webPreferences: {
-      preload: path.join(__dirname, "preload.cjs"),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      spellcheck: false,
-    },
-  });
-  if (process.platform === "win32" && app.isPackaged) {
-    window.setAppDetails({
-      appId: "cn.xingskyline.feicalendar",
-      appIconPath: shellIcon,
-      appIconIndex: 0,
-      relaunchCommand: `"${executable}"`,
-      relaunchDisplayName: "飞历 FeiCalendar",
-    });
-    if (!process.env.FEICALENDAR_DATA_DIR) {
-      const shortcut = path.join(
-        app.getPath("appData"),
-        "Microsoft",
-        "Windows",
-        "Start Menu",
-        "Programs",
-        "FeiCalendar.lnk",
-      );
-      try {
-        await mkdir(path.dirname(shortcut), { recursive: true });
-        const details = {
-          target: executable,
-          args: "",
-          cwd: path.dirname(executable),
-          icon: shellIcon,
-          iconIndex: 0,
-          appUserModelId: "cn.xingskyline.feicalendar",
-          description: "飞历 FeiCalendar 桌面日历",
-        };
-        const updateShortcut = () => {
-          try {
-            const present = existsSync(shortcut);
-            const current = present ? shell.readShortcutLink(shortcut) : null;
-            if (
-              current &&
-              Object.entries(details).every(
-                ([key, value]) =>
-                  current[key as keyof typeof current] === value,
-              )
-            )
-              return;
-            // Updating preserves Electron's ToastActivatorCLSID for notifications.
-            if (
-              !shell.writeShortcutLink(
-                shortcut,
-                present ? "update" : "create",
-                details,
-              )
-            )
-              console.warn("无法更新飞历开始菜单入口");
-          } catch {
-            console.warn("飞历开始菜单入口暂时不可写入");
-          }
-        };
-        // Electron registers notifications on a worker thread and can replace
-        // the shortcut after startup. Reconcile only our own link when it changes.
-        let shortcutUpdate: ReturnType<typeof setTimeout> | undefined;
-        const watcher = watch(path.dirname(shortcut), (_event, filename) => {
+  if (process.platform === "win32" && app.isPackaged && !process.env.FEICALENDAR_DATA_DIR) {
+    const shortcut = path.join(
+      app.getPath("appData"),
+      "Microsoft",
+      "Windows",
+      "Start Menu",
+      "Programs",
+      "FeiCalendar.lnk",
+    );
+    try {
+      await mkdir(path.dirname(shortcut), { recursive: true });
+      const details = {
+        target: executable,
+        args: "",
+        cwd: path.dirname(executable),
+        icon: shellIcon,
+        iconIndex: 0,
+        appUserModelId: "cn.xingskyline.feicalendar",
+        description: "飞历 FeiCalendar 桌面日历",
+      };
+      const updateShortcut = () => {
+        try {
+          const present = existsSync(shortcut);
+          const current = present ? shell.readShortcutLink(shortcut) : null;
           if (
-            filename &&
-            filename.toString().toLowerCase() !== "feicalendar.lnk"
+            current &&
+            Object.entries(details).every(
+              ([key, value]) =>
+                current[key as keyof typeof current] === value,
+            )
           )
             return;
-          clearTimeout(shortcutUpdate);
-          shortcutUpdate = setTimeout(updateShortcut, 100);
-        });
-        watcher.on("error", () => console.warn("无法监听飞历开始菜单入口"));
-        app.once("will-quit", () => {
-          clearTimeout(shortcutUpdate);
-          watcher.close();
-        });
-        updateShortcut();
-      } catch {
-        console.warn("当前 Windows 用户无法写入飞历开始菜单入口");
-      }
+          // Updating preserves Electron's ToastActivatorCLSID for notifications.
+          if (
+            !shell.writeShortcutLink(
+              shortcut,
+              present ? "update" : "create",
+              details,
+            )
+          )
+            console.warn("无法更新飞历开始菜单入口");
+        } catch {
+          console.warn("飞历开始菜单入口暂时不可写入");
+        }
+      };
+      // Electron registers notifications on a worker thread and can replace
+      // the shortcut after startup. Reconcile only our own link when it changes.
+      let shortcutUpdate: ReturnType<typeof setTimeout> | undefined;
+      const watcher = watch(path.dirname(shortcut), (_event, filename) => {
+        if (
+          filename &&
+          filename.toString().toLowerCase() !== "feicalendar.lnk"
+        )
+          return;
+        clearTimeout(shortcutUpdate);
+        shortcutUpdate = setTimeout(updateShortcut, 100);
+      });
+      watcher.on("error", () => console.warn("无法监听飞历开始菜单入口"));
+      app.once("will-quit", () => {
+        clearTimeout(shortcutUpdate);
+        watcher.close();
+      });
+      updateShortcut();
+    } catch {
+      console.warn("当前 Windows 用户无法写入飞历开始菜单入口");
     }
   }
-  window.on("close", (event) => {
-    if (!quitting && store.state.settings.closeToTray && tray) {
-      event.preventDefault();
-      window?.hide();
-    } else if (!quitting) {
-      event.preventDefault();
-      void exitApp();
+
+  async function createMainWindow() {
+    const current = new BrowserWindow({
+      width: 1500,
+      height: 950,
+      ...savedBounds,
+      minWidth: 1050,
+      minHeight: 700,
+      frame: false,
+      show: false,
+      backgroundColor: "#f3f8fe",
+      title: "飞历 FeiCalendar",
+      icon: path.join(app.getAppPath(), "build", "icon.png"),
+      webPreferences: {
+        preload: path.join(__dirname, "preload.cjs"),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        spellcheck: false,
+        backgroundThrottling: true,
+        additionalArguments: savedView ? [`--feicalendar-tray-view=${JSON.stringify(savedView)}`] : [],
+      },
+    });
+    window = current;
+    navigationReady = false;
+    if (process.platform === "win32" && app.isPackaged) {
+      current.setAppDetails({
+        appId: "cn.xingskyline.feicalendar",
+        appIconPath: shellIcon,
+        appIconIndex: 0,
+        relaunchCommand: `"${executable}"`,
+        relaunchDisplayName: "飞历 FeiCalendar",
+      });
     }
-  });
-  window.on("query-session-end", () => {
-    quitting = true;
-  });
-  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  window.webContents.on("will-navigate", (event) => event.preventDefault());
-  window.webContents.session.setPermissionRequestHandler(
-    (_contents, _permission, callback) => callback(false),
-  );
+    current.on("close", (event) => {
+      if (!quitting && store.state.settings.closeToTray && tray) {
+        event.preventDefault();
+        inTray = true;
+        const generation = ++trayGeneration;
+        clearTimeout(idleTimer);
+        wasMaximized = current.isMaximized();
+        savedBounds = current.getNormalBounds();
+        current.hide();
+        void current.webContents.session.clearCache().catch(() => {});
+        idleTimer = setTimeout(() => {
+          if (window === current && inTray && !quitting)
+            current.webContents.send("calendar:tray-idle", generation);
+        }, 30_000);
+      } else if (!quitting) {
+        event.preventDefault();
+        void exitApp();
+      }
+    });
+    current.on("query-session-end", () => {
+      quitting = true;
+    });
+    current.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    current.webContents.on("will-navigate", (event) => event.preventDefault());
+    current.webContents.session.setPermissionRequestHandler(
+      (_contents, _permission, callback) => callback(false),
+    );
+    current.once("closed", () => {
+      clearTimeout(idleTimer);
+      window = null;
+      navigationReady = false;
+    });
+    current.once("ready-to-show", () => {
+      if (inTray || quitting) return;
+      if (wasMaximized) current.maximize();
+      current.show();
+    });
+    const devUrl = process.env.FEICALENDAR_DEV_URL;
+    try {
+      if (!app.isPackaged && devUrl === "http://127.0.0.1:5179")
+        await current.loadURL(devUrl);
+      else await current.loadFile(path.join(__dirname, "..", "dist", "index.html"));
+    } catch (error) {
+      if (!current.isDestroyed()) current.destroy();
+      throw error;
+    }
+  }
   ipcMain.on("calendar:window", (event, action) => {
     if (event.sender !== window?.webContents) return;
     if (action === "minimize") window.minimize();
@@ -1100,11 +1172,25 @@ async function main() {
       window.isMaximized() ? window.unmaximize() : window.maximize();
     if (action === "close") window.close();
   });
-  window.once("ready-to-show", () => window?.show());
-  const devUrl = process.env.FEICALENDAR_DEV_URL;
-  if (!app.isPackaged && devUrl === "http://127.0.0.1:5179")
-    await window.loadURL(devUrl);
-  else await window.loadFile(path.join(__dirname, "..", "dist", "index.html"));
+
+  ipcMain.on("calendar:navigation-ready", (event) => {
+    if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) return;
+    navigationReady = true;
+    deliverNavigation();
+  });
+  ipcMain.on("calendar:suspend", (event, generation, input) => {
+    if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
+        !inTray || generation !== trayGeneration || window.isVisible() || quitting) return;
+    const view = z.object({
+      date: z.string().datetime(),
+      miniMonth: z.string().datetime(),
+      showAgenda: z.boolean(),
+    }).safeParse(input);
+    if (view.success) {
+      savedView = view.data;
+      window.destroy();
+    }
+  });
 
   let elapsed = 0;
   let checkingReminders = false;
@@ -1315,6 +1401,7 @@ async function main() {
   } catch (error) {
     store.state.syncError = (error as Error).message;
   }
+  if (!window) await createMainWindow();
   await desktop.apply(store.state.settings);
   await updater.restoreResult();
   let lastCheck = Date.now();
@@ -1330,16 +1417,15 @@ async function main() {
     }
   }, 60_000);
   app.once("will-quit", () => {
+    clearTimeout(idleTimer);
     clearTimeout(initialCheck);
     clearInterval(updateTimer);
     clearInterval(timer);
   });
   tray.on("click", showWindow);
   tray.on("double-click", showWindow);
-  window.on("closed", () => {
-    clearInterval(timer);
-    window = null;
-  });
+  app.on("second-instance", showWindow);
+  app.on("activate", showWindow);
   if (!existsSync(binary))
     store.state.syncError = "飞书连接组件缺失，请重新安装应用。";
 }
@@ -1352,4 +1438,7 @@ if (hasLock)
       dialog.showErrorBox("飞历启动失败", String(error.message));
       app.quit();
     });
-app.on("window-all-closed", () => app.quit());
+// A tray-only session still owns reminders, synchronization and the capture shortcut.
+app.on("window-all-closed", () => {
+  if (!tray) app.quit();
+});

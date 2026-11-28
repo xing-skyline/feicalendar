@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
@@ -12,8 +21,6 @@ import type {
   DayCellContentArg,
   EventApi,
 } from "@fullcalendar/core";
-import { format } from "date-fns";
-import { zhCN } from "date-fns/locale";
 import {
   CalendarDays,
   ChevronLeft,
@@ -42,6 +49,7 @@ import {
 import type {
   AppSnapshot,
   CalendarEvent,
+  CalendarNavigation,
   CalendarSource,
   CalendarView,
   DateRange,
@@ -59,14 +67,26 @@ import {
 import { clearRecurrenceCache } from "./shared/recurrence";
 import { expandCalendarEvents, reconcileSnapshot } from "./shared/occurrences";
 import DayLabel from "./components/DayLabel";
-import TaskSidebar from "./components/TaskSidebar";
 import CalendarSets from "./components/CalendarSets";
-import CalendarTools from "./components/CalendarTools";
 import MiniCalendar from "./components/MiniCalendar";
-import EventEditor from "./components/EventEditor";
-import SettingsDialog from "./components/SettingsDialog";
-import appIcon from "../build/icon.png";
+import AppIcon from "./assets/AppIcon";
 import { eventDraft } from "./shared/capture";
+
+const TaskSidebar = lazy(() => import("./components/TaskSidebar"));
+const CalendarTools = lazy(() => import("./components/CalendarTools"));
+const EventEditor = lazy(() => import("./components/EventEditor"));
+const SettingsDialog = lazy(() => import("./components/SettingsDialog"));
+
+const agendaWeekdayFormat = new Intl.DateTimeFormat("zh-CN", {
+  weekday: "long",
+  timeZone: TIME_ZONE,
+});
+const syncTimeFormat = new Intl.DateTimeFormat("zh-CN", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+  timeZone: TIME_ZONE,
+});
 
 const views = [
   { id: "timeGridDay", name: "日视图" },
@@ -81,12 +101,12 @@ const weekdayFormat = new Intl.DateTimeFormat("zh-CN", {
   timeZone: TIME_ZONE,
 });
 const colors = [
-  "#5474ee",
+  "#3898ec",
   "#19a58b",
-  "#e9a03f",
-  "#ad74df",
-  "#e77389",
-  "#6296ac",
+  "#f09a36",
+  "#9b72e6",
+  "#ec6e8d",
+  "#5b8fb9",
 ];
 const plugins = [
   dayGridPlugin,
@@ -138,7 +158,9 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const [query, setQuery] = useState("");
   const [toast, setToast] = useState("");
-  const [showAgenda, setShowAgenda] = useState(true);
+  const restoredView = window.calendar?.restoredView;
+  const firstCalendarRender = useRef(true);
+  const [showAgenda, setShowAgenda] = useState(restoredView?.showAgenda ?? true);
   const [showTasks, setShowTasks] = useState(false);
   const [showTools, setShowTools] = useState(false);
   const [calendarForm, setCalendarForm] = useState<Partial<CalendarSource>>();
@@ -228,22 +250,35 @@ export default function App() {
     },
     [snapshot],
   );
-  useEffect(
-    () =>
-      window.calendar.onNavigate((target) => {
-        if (target.settings) {
-          setEditor(undefined);
-          setSettingsTab(target.settings);
-        } else if (target.event) {
-          setSettingsTab("");
-          setEditor(target.event);
-        } else if (target.date) {
-          setSettingsTab("");
-          newEvent(`${target.date}T09:00:00+08:00`);
-        }
-      }),
-    [newEvent],
-  );
+  const handleNavigation = useEffectEvent((target: CalendarNavigation) => {
+    if (target.settings) {
+      setEditor(undefined);
+      setSettingsTab(target.settings);
+    } else if (target.event) {
+      setSettingsTab("");
+      setEditor(target.event);
+    } else if (target.date) {
+      setSettingsTab("");
+      newEvent(`${target.date}T09:00:00+08:00`);
+    }
+  });
+  const ready = Boolean(snapshot);
+  useEffect(() => {
+    if (ready) return window.calendar.onNavigate(handleNavigation);
+  }, [ready]);
+
+  const idleView = useEffectEvent(() => {
+    if (
+      !calendarRef.current || editor || settingsTab || showTasks || showTools ||
+      calendarForm || publishTarget || query || document.querySelector("[data-tray-draft]")
+    ) return;
+    return {
+      date: calendarRef.current.getApi().getDate().toISOString(),
+      miniMonth: miniMonth.toISOString(),
+      showAgenda,
+    };
+  });
+  useEffect(() => window.calendar?.onTrayIdle(idleView), []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -494,8 +529,11 @@ export default function App() {
         : { start: info.startStr, end: info.endStr },
     );
     const date = info.view.calendar.getDate();
+    const month = firstCalendarRender.current && restoredView
+      ? new Date(restoredView.miniMonth) : date;
+    firstCalendarRender.current = false;
     setMiniMonth((previous) =>
-      previous.getTime() === date.getTime() ? previous : date,
+      previous.getTime() === month.getTime() ? previous : month,
     );
     setSelectedDate((previous) =>
       previous.getTime() === date.getTime() ? previous : date,
@@ -530,7 +568,7 @@ export default function App() {
     return (
       <main className="loading">
         <div className="app-mark">
-          <img src={appIcon} alt="" />
+          <AppIcon size={44} />
         </div>
         <h2>飞历</h2>
         <p>{loadingError || "正在打开你的日历…"}</p>
@@ -552,7 +590,7 @@ export default function App() {
     <div className="app-shell">
       <header className="titlebar">
         <span>
-          <img className="titlebar-icon" src={appIcon} alt="" />
+          <AppIcon size={18} className="titlebar-icon" />
           飞历 <i>FeiCalendar</i>
         </span>
         <div className="window-actions">
@@ -594,7 +632,7 @@ export default function App() {
             title="飞历"
             onClick={() => navigate(new Date())}
           >
-            <img src={appIcon} alt="飞历" />
+            <AppIcon size={36} />
           </button>
           <button
             title="快捷录入"
@@ -750,7 +788,7 @@ export default function App() {
                 </span>
                 <small>
                   {snapshot.lastSync
-                    ? `更新于 ${format(new Date(snapshot.lastSync), "HH:mm")}`
+                    ? `更新于 ${syncTimeFormat.format(new Date(snapshot.lastSync))}`
                     : connected
                       ? "查看同步记录"
                       : "让日程在设备间同步"}
@@ -913,6 +951,7 @@ export default function App() {
                 locale={zhLocale}
                 timeZone={TIME_ZONE}
                 initialView={snapshot.settings.calendarView}
+                initialDate={restoredView?.date}
                 views={calendarViews}
                 headerToolbar={false}
                 height="100%"
@@ -1050,25 +1089,27 @@ export default function App() {
               )}
             </section>
             {showTasks && (
-              <TaskSidebar
-                snapshot={snapshot}
-                update={setSnapshot}
-                onClose={() => {
-                  setShowTasks(false);
-                  setTimeout(
-                    () => calendarRef.current?.getApi().updateSize(),
-                    0,
-                  );
-                }}
-              />
+              <Suspense fallback={null}>
+                <TaskSidebar
+                  snapshot={snapshot}
+                  update={setSnapshot}
+                  onClose={() => {
+                    setShowTasks(false);
+                    setTimeout(
+                      () => calendarRef.current?.getApi().updateSize(),
+                      0,
+                    );
+                  }}
+                />
+              </Suspense>
             )}
             {showAgenda && !showTasks && (
               <aside className="agenda-sidebar">
                 <div className="agenda-date">
-                  <span>{format(selectedDate, "EEEE", { locale: zhCN })}</span>
+                  <span>{agendaWeekdayFormat.format(selectedDate)}</span>
                   <div>
-                    <b>{format(selectedDate, "dd")}</b>
-                    <span>{format(selectedDate, "M 月 yyyy")}</span>
+                    <b>{String(selectedDate.getDate()).padStart(2, "0")}</b>
+                    <span>{`${selectedDate.getMonth() + 1} 月 ${selectedDate.getFullYear()}`}</span>
                   </div>
                 </div>
                 <div className="section-heading">
@@ -1157,68 +1198,70 @@ export default function App() {
           </div>
         </main>
       </div>
-      {showTools && (
-        <CalendarTools
-          snapshot={snapshot}
-          update={setSnapshot}
-          initialDate={dateKey(selectedDate)}
-          onClose={() => setShowTools(false)}
-          onEdit={(event) => {
-            setShowTools(false);
-            setEditor(event);
-          }}
-        />
-      )}
-      {editor && (
-        <EventEditor
-          context={snapshot}
-          templates={snapshot.templates}
-          localReminderMinutes={
-            snapshot.reminderRules?.[editor.id] ??
-            snapshot.reminderRules?.[editor.seriesId || ""]
-          }
-          key={`${editor.id}/${editor.start}`}
-          initial={editor}
-          calendars={snapshot.calendars}
-          defaultDurationMinutes={snapshot.settings.defaultDurationMinutes}
-          onSave={saveEvent}
-          onDelete={async (id, scope) => {
-            setSnapshot(await window.calendar.deleteEvent(id, scope));
-            setToast("日程已删除");
-            if (snapshot.settings.autoSync) void sync().catch(showError);
-          }}
-          onClose={() => setEditor(undefined)}
-          onDuplicate={(event) =>
-            setEditor({
-              ...event,
-              id: "",
-              remoteId: undefined,
-              taskId: undefined,
-              courseId: undefined,
-              courseWeek: undefined,
-              remoteFingerprint: undefined,
-              remoteEtag: undefined,
-              seriesId: undefined,
-              occurrenceStart: undefined,
-              recurrence: "",
-              recurring: false,
-              calendarId: snapshot.settings.defaultCalendarId,
-              syncState: "local",
-              title: `${event.title}（副本）`,
-              completed: false,
-            })
-          }
-        />
-      )}
-      {settingsTab && (
-        <SettingsDialog
-          snapshot={snapshot}
-          initialTab={settingsTab}
-          update={setSnapshot}
-          onSync={sync}
-          onClose={() => setSettingsTab("")}
-        />
-      )}
+      <Suspense fallback={null}>
+        {showTools && (
+          <CalendarTools
+            snapshot={snapshot}
+            update={setSnapshot}
+            initialDate={dateKey(selectedDate)}
+            onClose={() => setShowTools(false)}
+            onEdit={(event) => {
+              setShowTools(false);
+              setEditor(event);
+            }}
+          />
+        )}
+        {editor && (
+          <EventEditor
+            context={snapshot}
+            templates={snapshot.templates}
+            localReminderMinutes={
+              snapshot.reminderRules?.[editor.id] ??
+              snapshot.reminderRules?.[editor.seriesId || ""]
+            }
+            key={`${editor.id}/${editor.start}`}
+            initial={editor}
+            calendars={snapshot.calendars}
+            defaultDurationMinutes={snapshot.settings.defaultDurationMinutes}
+            onSave={saveEvent}
+            onDelete={async (id, scope) => {
+              setSnapshot(await window.calendar.deleteEvent(id, scope));
+              setToast("日程已删除");
+              if (snapshot.settings.autoSync) void sync().catch(showError);
+            }}
+            onClose={() => setEditor(undefined)}
+            onDuplicate={(event) =>
+              setEditor({
+                ...event,
+                id: "",
+                remoteId: undefined,
+                taskId: undefined,
+                courseId: undefined,
+                courseWeek: undefined,
+                remoteFingerprint: undefined,
+                remoteEtag: undefined,
+                seriesId: undefined,
+                occurrenceStart: undefined,
+                recurrence: "",
+                recurring: false,
+                calendarId: snapshot.settings.defaultCalendarId,
+                syncState: "local",
+                title: `${event.title}（副本）`,
+                completed: false,
+              })
+            }
+          />
+        )}
+        {settingsTab && (
+          <SettingsDialog
+            snapshot={snapshot}
+            initialTab={settingsTab}
+            update={setSnapshot}
+            onSync={sync}
+            onClose={() => setSettingsTab("")}
+          />
+        )}
+      </Suspense>
       {calendarForm && (
         <div className="modal-backdrop">
           <form

@@ -1,14 +1,22 @@
-import {
-  addDays,
-  addMonths,
-  endOfMonth,
-  format,
-  isSameDay,
-  isSameMonth,
-  startOfMonth,
-  startOfWeek,
-} from "date-fns";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+
+const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
+
+function sameDay(a: Date, b: Date) {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function pad(value: number) {
+  return String(value).padStart(2, "0");
+}
+
+function dayIso(date: Date) {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
 
 export default function MiniCalendar({
   month,
@@ -23,29 +31,32 @@ export default function MiniCalendar({
   onMonth: (date: Date) => void;
   onSelect: (date: Date) => void;
 }) {
-  const first = startOfWeek(startOfMonth(month), { weekStartsOn });
-  const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
-  const count =
-    Math.ceil(
-      (endOfMonth(month).getTime() - first.getTime() + 86400_000) /
-        (7 * 86400_000),
-    ) * 7;
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const monthStart = new Date(year, monthIndex, 1);
+  const monthEnd = new Date(year, monthIndex + 1, 0);
+  const leading = (monthStart.getDay() - weekStartsOn + 7) % 7;
+  const first = new Date(year, monthIndex, 1 - leading);
+  const totalDays = leading + monthEnd.getDate();
+  const count = Math.ceil(totalDays / 7) * 7;
+  const today = new Date();
+
   return (
     <section className="mini-calendar" aria-label="迷你月历">
       <div className="mini-heading">
-        <b>{format(month, "yyyy 年 M 月")}</b>
+        <b>{`${year} 年 ${monthIndex + 1} 月`}</b>
         <span>
           <button
             className="icon-button"
             title="上一月"
-            onClick={() => onMonth(addMonths(month, -1))}
+            onClick={() => onMonth(new Date(year, monthIndex - 1, 1))}
           >
             <ChevronLeft size={15} />
           </button>
           <button
             className="icon-button"
             title="下一月"
-            onClick={() => onMonth(addMonths(month, 1))}
+            onClick={() => onMonth(new Date(year, monthIndex + 1, 1))}
           >
             <ChevronRight size={15} />
           </button>
@@ -58,15 +69,22 @@ export default function MiniCalendar({
           </span>
         ))}
         {Array.from({ length: count }, (_, index) => {
-          const day = addDays(first, index);
+          const day = new Date(
+            first.getFullYear(),
+            first.getMonth(),
+            first.getDate() + index,
+          );
+          const iso = dayIso(day);
           return (
             <button
-              key={day.toISOString()}
-              title={format(day, "yyyy-MM-dd")}
+              key={iso}
+              title={iso}
               className={[
-                !isSameMonth(day, month) ? "muted" : "",
-                isSameDay(day, selected) ? "selected" : "",
-                isSameDay(day, new Date()) ? "today" : "",
+                day.getMonth() !== monthIndex || day.getFullYear() !== year
+                  ? "muted"
+                  : "",
+                sameDay(day, selected) ? "selected" : "",
+                sameDay(day, today) ? "today" : "",
               ].join(" ")}
               onClick={() => onSelect(day)}
             >

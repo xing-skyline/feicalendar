@@ -325,7 +325,7 @@ export default function DesktopPanel() {
       </div>
     );
   };
-  const color = settings?.desktopColor || "#5474ee";
+  const color = settings?.desktopColor || "#3898ec";
   const rgb = [1, 3, 5].map((index) =>
     parseInt(color.slice(index, index + 2), 16),
   );
@@ -336,7 +336,7 @@ export default function DesktopPanel() {
         {
           "--panel-accent": color,
           "--panel-rgb": rgb.join(","),
-          "--panel-base": (dark ? [25, 30, 43] : [250, 251, 255])
+          "--panel-base": (dark ? [20, 27, 39] : [245, 250, 255])
             .map((base, index) => Math.round(base * 0.94 + rgb[index] * 0.06))
             .join(","),
           "--panel-opacity": (settings?.desktopOpacity ?? 88) / 100,

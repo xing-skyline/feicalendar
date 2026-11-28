@@ -14,7 +14,7 @@ export default function CalendarSets({
   const apply = (promise: Promise<AppSnapshot>) =>
     void promise.then(update).catch((error: Error) => setError(error.message));
   return (
-    <div className="calendar-sets">
+    <div className="calendar-sets" data-tray-draft={open || name ? true : undefined}>
       <select
         aria-label="日历显示组合"
         value=""

@@ -1,10 +1,13 @@
-import React, { Suspense, lazy } from "react";
+import React from "react";
 import { createRoot } from "react-dom/client";
-import DesktopPanel from "./components/DesktopPanel";
-import QuickCapture from "./components/QuickCapture";
 import "./styles.css";
 
-const App = lazy(() => import("./App"));
+const RootComponent =
+  location.hash === "#desktop"
+    ? (await import("./components/DesktopPanel")).default
+    : location.hash === "#capture"
+      ? (await import("./components/QuickCapture")).default
+      : (await import("./App")).default;
 
 class ErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -26,16 +29,9 @@ class ErrorBoundary extends React.Component<
     return this.props.children;
   }
 }
+
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary>
-    <Suspense fallback={null}>
-      {location.hash === "#desktop" ? (
-        <DesktopPanel />
-      ) : location.hash === "#capture" ? (
-        <QuickCapture />
-      ) : (
-        <App />
-      )}
-    </Suspense>
+    <RootComponent />
   </ErrorBoundary>,
 );

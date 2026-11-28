@@ -1,7 +1,18 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { DesktopAPI } from "../src/shared/types";
 
+const viewArgument = "--feicalendar-tray-view=";
+const savedView = process.argv.find((arg) => arg.startsWith(viewArgument));
 const api: DesktopAPI = {
+  restoredView: savedView ? JSON.parse(savedView.slice(viewArgument.length)) : undefined,
+  onTrayIdle: (check) => {
+    const listener = (_event: unknown, generation: number) => {
+      const view = check();
+      if (view) ipcRenderer.send("calendar:suspend", generation, view);
+    };
+    ipcRenderer.on("calendar:tray-idle", listener);
+    return () => ipcRenderer.removeListener("calendar:tray-idle", listener);
+  },
   platform: process.platform,
   oauthConnect: (input) => ipcRenderer.invoke("calendar:oauth-connect", input),
   oauthCancel: () => ipcRenderer.invoke("calendar:oauth-cancel"),
@@ -70,6 +81,7 @@ const api: DesktopAPI = {
     const listener = (_: unknown, target: Parameters<typeof callback>[0]) =>
       callback(target);
     ipcRenderer.on("calendar:navigate", listener);
+    ipcRenderer.send("calendar:navigation-ready");
     return () => ipcRenderer.removeListener("calendar:navigate", listener);
   },
   updateAction: (action) =>

@@ -123,6 +123,7 @@ export class DesktopPanel {
         nodeIntegration: false,
         sandbox: true,
         spellcheck: false,
+        backgroundThrottling: true,
       },
     });
     this.window = panel;

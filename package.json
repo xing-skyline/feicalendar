@@ -1,7 +1,7 @@
 {
   "name": "feicalendar",
   "productName": "FeiCalendar",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "飞历 — 支持多来源同步与教学周的桌面日历",
   "author": "xing-skyline",
   "private": true,
@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "npm run licenses && tsc --noEmit && vite build && node scripts/build-main.mjs",
+    "icon": "node scripts/generate-icon.mjs",
     "start": "electron .",
     "test": "tsx --test tests/*.test.ts",
     "check": "tsc --noEmit",
@@ -19,6 +20,7 @@
     "test:portable": "node scripts/portable-smoke.mjs",
     "test:mac": "node scripts/macos-smoke.mjs",
     "test:widget": "node scripts/widget-smoke.mjs",
+    "test:tray": "node scripts/tray-smoke.mjs",
     "licenses": "node scripts/generate-notices.mjs",
     "test:icons": "node scripts/check-icons.mjs",
     "test:productivity": "node scripts/productivity-smoke.mjs",
@@ -66,16 +68,21 @@
   },
   "build": {
     "appId": "cn.xingskyline.feicalendar",
-    "compression": "normal",
+    "compression": "maximum",
     "asar": true,
+    "afterPack": "scripts/after-pack.mjs",
     "files": [
       "dist/**/*",
-      "dist-electron/**/*",
+      "dist-electron/**/*.cjs",
       "build/icon.png",
       "build/icon.ico",
       "package.json",
       "LICENSE",
-      "THIRD_PARTY_NOTICES.md"
+      "THIRD_PARTY_NOTICES.md",
+      "!node_modules/**/*",
+      "node_modules/koffi/**/*",
+      "node_modules/@koromix/**/*",
+      "node_modules/ical.js/**/*"
     ],
     "extraResources": [
       {

@@ -226,11 +226,11 @@ export default function DesktopSettings({
         </div>
         <div className="desktop-colors">
           {[
-            "#5474ee",
+            "#3898ec",
             "#218c78",
-            "#b67a37",
-            "#9870c7",
-            "#c96d88",
+            "#e5983b",
+            "#8b72d6",
+            "#df6c88",
             "#64748b",
           ].map((value) => (
             <button

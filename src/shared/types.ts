@@ -349,7 +349,21 @@ export interface BackupPreview {
   skipped: number;
 }
 
+export interface TrayView {
+  date: string;
+  miniMonth: string;
+  showAgenda: boolean;
+}
+
+export interface CalendarNavigation {
+  settings?: string;
+  event?: CalendarEvent;
+  date?: string;
+}
+
 export interface DesktopAPI {
+  restoredView?: TrayView;
+  onTrayIdle(check: () => TrayView | undefined): () => void;
   readonly platform: string;
   oauthConnect(input: OAuthInput): Promise<AppSnapshot>;
   oauthCancel(): Promise<void>;
@@ -411,13 +425,7 @@ export interface DesktopAPI {
     event?: CalendarEvent;
     date?: string;
   }): Promise<void>;
-  onNavigate(
-    callback: (target: {
-      settings?: string;
-      event?: CalendarEvent;
-      date?: string;
-    }) => void,
-  ): () => void;
+  onNavigate(callback: (target: CalendarNavigation) => void): () => void;
   updateAction(
     action: "status" | "check" | "download" | "install",
   ): Promise<UpdateStatus>;
