@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { PortableVault } from "../electron/portable-vault";
 import { PortableFeishu } from "../electron/portable-feishu";
+import { DeviceUnlockStore, dpapiAvailable } from "../electron/device-unlock";
 import type { Connection } from "../src/shared/types";
 
 test("copied vault verifies the password and GCM tag and retains concurrent cloud credentials", async t => {
@@ -59,4 +60,54 @@ test("portable Feishu device grant and refresh retain a rotated token without th
   assert.equal(tokens[0].LARKSUITE_CLI_USER_ACCESS_TOKEN, "mock-new-access");
   assert.equal(vault.feishu()?.refreshToken, "mock-rotated");
   vault.close();
+});
+
+test("device unlock store remembers current device key without plaintext password and isolates devices", async t => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), "fei-device-unlock-"));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const profile = path.join(temp, "Profile");
+  const runtime = path.join(temp, "Runtime");
+  await mkdir(profile);
+  const created = await PortableVault.create(profile, "mock-passphrase");
+  await created.setFeishu({ appId: "cli_demo", appSecret: "mock-app-secret" });
+  const material = created.exportUnlockMaterial();
+  created.close();
+
+  const salt = await PortableVault.readSalt(profile);
+  assert.equal(salt, material.salt);
+
+  const unlockedByKey = await PortableVault.openWithKey(profile, material.key);
+  assert.equal(unlockedByKey.feishu()?.appSecret, "mock-app-secret");
+  unlockedByKey.close();
+
+  const badKey = Buffer.alloc(32, 7);
+  await assert.rejects(PortableVault.openWithKey(profile, badKey), /密码不正确/);
+
+  if (!dpapiAvailable()) return;
+  const pcA = new DeviceUnlockStore(runtime, "device-a");
+  const pcB = new DeviceUnlockStore(runtime, "device-b");
+  assert.equal(await pcA.saveKey(material.salt, material.key), true);
+  assert.equal(await pcB.saveKey(material.salt, material.key), true);
+
+  const raw = await readFile(path.join(runtime, "device-unlock.json"), "utf8");
+  assert.ok(!raw.includes("mock-passphrase"));
+  assert.ok(!raw.includes(material.key.toString("base64")));
+
+  // Wrong salt is rejected.
+  assert.equal(await pcA.loadKey("wrong-salt"), null);
+
+  // Device A recovers key and unlocks vault.
+  const recovered = await pcA.loadKey(salt);
+  assert.ok(recovered);
+  assert.ok(recovered.equals(material.key));
+  const reopened = await PortableVault.openWithKey(profile, recovered);
+  assert.equal(reopened.feishu()?.appId, "cli_demo");
+  reopened.close();
+
+  // Forgetting Device A leaves Device B intact.
+  await pcA.forgetCurrent();
+  assert.equal(await pcA.loadKey(salt), null);
+  const stillB = await pcB.loadKey(salt);
+  assert.ok(stillB && stillB.equals(material.key));
+  material.key.fill(0);
 });

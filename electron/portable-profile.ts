@@ -5,6 +5,7 @@ import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm } from "
 import os from "node:os";
 import path from "node:path";
 import { PortableVault } from "./portable-vault";
+import { DeviceUnlockStore } from "./device-unlock";
 import type { Connection } from "../src/shared/types";
 
 export const importHelper = process.argv.includes("--feicalendar-import-legacy-vault") && Boolean(process.send);
@@ -86,15 +87,39 @@ async function initialize(data: string, legacy: string, password: string, migrat
   return PortableVault.open(profile, password);
 }
 
+export async function forgetDeviceUnlock(data: string) {
+  const store = new DeviceUnlockStore(path.join(data, "Runtime"));
+  await store.forgetCurrent();
+}
+
 export async function unlockFolder(data: string) {
   const profile = path.join(data, "Profile");
+  const runtime = path.join(data, "Runtime");
   const create = !existsSync(profile);
   if (!create && !existsSync(path.join(profile, "portable-vault.json"))) throw new Error("Data/Profile 缺少便携凭据库。请从完整的 Data 备份恢复。");
+  const deviceUnlock = new DeviceUnlockStore(runtime);
+  if (!create) {
+    try {
+      const salt = await PortableVault.readSalt(profile);
+      const cachedKey = await deviceUnlock.loadKey(salt);
+      if (cachedKey) {
+        try {
+          return await PortableVault.openWithKey(profile, cachedKey);
+        } catch {
+          await deviceUnlock.forgetCurrent().catch(() => {});
+        } finally {
+          cachedKey.fill(0);
+        }
+      }
+    } catch {
+      /* Vault header errors will be surfaced cleanly in the unlock dialog. */
+    }
+  }
   const legacy = process.env.FEICALENDAR_DATA_DIR || path.join(app.getPath("appData"), "FeiCalendar");
   const canImport = create && ["calendar.json", "calendar.json.backup", "connections.encrypted"].some(name => existsSync(path.join(legacy, name)));
   const hasLegacyVault = canImport && existsSync(path.join(legacy, "connections.encrypted"));
   const win = new BrowserWindow({
-    width: 535, height: 570, resizable: false, show: false, autoHideMenuBar: true,
+    width: 535, height: 590, resizable: false, show: false, autoHideMenuBar: true,
     title: "飞历 · 便携文件夹", icon: path.join(app.getAppPath(), "build/icon.png"),
     webPreferences: {preload: path.join(__dirname, "portable-preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false},
   });
@@ -107,12 +132,20 @@ export async function unlockFolder(data: string) {
   let busy = false;
   win.on("close", event => { if (busy) event.preventDefault(); });
   const closed = new Promise<void>(resolve => win.once("closed", resolve));
-  ipcMain.handle("portable:unlock", async (event, password: unknown, migrate: unknown, credentials: unknown) => {
+  ipcMain.handle("portable:unlock", async (event, password: unknown, migrate: unknown, credentials: unknown, remember: unknown) => {
     if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || typeof password !== "string" || busy) return "请重试。";
     busy = true;
     try {
       result = create ? await initialize(data, legacy, password, canImport && migrate === true, hasLegacyVault && credentials === true)
         : await PortableVault.open(profile, password);
+      if (remember !== false) {
+        const material = result.exportUnlockMaterial();
+        try { await deviceUnlock.saveKey(material.salt, material.key); }
+        catch { /* Remembered unlock is best-effort; never block opening. */ }
+        finally { material.key.fill(0); }
+      } else {
+        await deviceUnlock.forgetCurrent().catch(() => {});
+      }
       win.destroy();
       return "";
     } catch (error) { return (error as Error).message; }

@@ -5,6 +5,7 @@
 </style></head><body><h1>飞历</h1><p id="hint"></p><form>
 <label>便携密码（至少 8 个字符）<input id="password" type="password" required minlength="8" maxlength="1024"></label>
 <label hidden>确认密码<input id="confirm" type="password" maxlength="1024"></label>
+<label><input id="remember" type="checkbox" checked> 本机记住解锁状态（下次在本电脑直接打开，换新电脑仍需输入）</label>
 <label hidden><input id="migrate" type="checkbox"> 复制旧版日程、设置和备份（请先从托盘退出旧版）</label>
 <label hidden><input id="credentials" type="checkbox"> 迁移此 Windows 账号的旧云连接凭据</label>
 <div id="error" role="alert"></div><button>打开</button></form></body></html>

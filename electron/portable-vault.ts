@@ -37,6 +37,31 @@ export class PortableVault {
       return vault;
     } catch (err) { vault.close(); throw err; }
   }
+  static async readSalt(directory: string): Promise<string> {
+    const box = JSON.parse(await readFile(path.join(directory, filename), "utf8"));
+    if (box.format !== format || typeof box.salt !== "string" || Buffer.from(box.salt, "base64").length !== 16)
+      throw new Error("便携凭据库格式无效，请从完整备份恢复 Data。");
+    return box.salt;
+  }
+  static async openWithKey(directory: string, key: Buffer) {
+    if (key.length !== 32) throw new Error("便携密码不正确，或凭据库已损坏。");
+    const box = JSON.parse(await readFile(path.join(directory, filename), "utf8"));
+    if (box.format !== format || typeof box.salt !== "string" || Buffer.from(box.salt, "base64").length !== 16)
+      throw new Error("便携凭据库格式无效，请从完整备份恢复 Data。");
+    const salt = Buffer.from(box.salt, "base64");
+    const copy = Buffer.from(key);
+    try {
+      const decipher = createDecipheriv("aes-256-gcm", copy, Buffer.from(box.iv, "base64"), {authTagLength: 16});
+      decipher.setAAD(Buffer.from(format));
+      decipher.setAuthTag(Buffer.from(box.tag, "base64"));
+      const secrets = JSON.parse(Buffer.concat([decipher.update(Buffer.from(box.data, "base64")), decipher.final()]).toString("utf8"));
+      if (!secrets.connections || Array.isArray(secrets.connections) || typeof secrets.connections !== "object") throw new Error();
+      return new PortableVault(directory, copy, salt, secrets);
+    } catch {
+      copy.fill(0);
+      throw new Error("便携密码不正确，或凭据库已损坏。");
+    }
+  }
   static async open(directory: string, password: string) {
     const box = JSON.parse(await readFile(path.join(directory, filename), "utf8"));
     if (box.format !== format || typeof box.salt !== "string" || Buffer.from(box.salt, "base64").length !== 16)
@@ -54,6 +79,9 @@ export class PortableVault {
       key.fill(0);
       throw new Error("便携密码不正确，或凭据库已损坏。");
     }
+  }
+  exportUnlockMaterial() {
+    return { salt: this.salt.toString("base64"), key: Buffer.from(this.key) };
   }
   private encode(value: Secrets) {
     const iv = randomBytes(12);

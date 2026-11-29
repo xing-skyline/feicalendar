@@ -23,6 +23,15 @@ async function quit() {
   if (app) await app.close();
   app = undefined;
 }
+async function moveWithRetry(from, to) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try { await rename(from, to); return; }
+    catch (err) {
+      if ((err.code !== "EPERM" && err.code !== "EBUSY") || attempt === 9) throw err;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+  }
+}
 async function unlock(page, create) {
   await page.locator("#password").fill(password);
   if (create) await page.locator("#confirm").fill(password);
@@ -75,10 +84,17 @@ try {
   assert.equal(update.canInstall,false);
   await quit();
   assert.deepEqual(await readFile(path.join(legacy,"calendar.json")),legacyBytes);
+  // Relaunch on the same machine with Data/Runtime intact: must auto-unlock directly into main window!
+  page = await start(first);
+  await expect(page.getByRole("heading", {name: "我的日历"})).toBeVisible({timeout: 35_000});
+  state = await page.evaluate(() => window.calendar.snapshot());
+  assert.equal(state.settings.teachingWeeks, 27);
+  assert.equal(state.events[0].title, "文件夹迁移测试");
+  await quit();
   await cp(first, copy, {recursive:true});
-  await rename(first,path.join(temp,"原路径已移走"));
-  await rename(legacy,path.join(temp,"旧配置已移走"));
-  // Simulate a fresh Chromium user profile. The portable vault must work without Local State.
+  await moveWithRetry(first,path.join(temp,"原路径已移走"));
+  await moveWithRetry(legacy,path.join(temp,"旧配置已移走"));
+  // Simulate a new machine / fresh runtime profile. Must prompt for password again.
   await rm(path.join(copy,"Data","Runtime"),{recursive:true,force:true});
   const profile = path.join(copy,"Data","Profile");
   assert((await readdir(path.join(profile,"backups"))).length > 0);
@@ -90,6 +106,8 @@ try {
   await page.locator("button").click();
   await expect(page.locator("#error")).toContainText("密码不正确");
   assert.equal(await readFile(vault,"utf8"),encrypted);
+  // Uncheck remember: next restart on this same machine must prompt for password again.
+  await page.locator("#remember").uncheck();
   page = await unlock(page, false);
   state = await page.evaluate(() => window.calendar.snapshot());
   assert.equal(state.settings.teachingWeeks,27);
@@ -100,14 +118,18 @@ try {
   await page.evaluate(() => window.calendar.settings({teachingWeeks: 28}));
   await quit();
   assert.equal(JSON.parse(await readFile(path.join(profile,"calendar.json"))).settings.teachingWeeks,28);
-  await rename(path.join(copy,"Data"),path.join(temp,"保留已有副本"));
+  // Because #remember was unchecked, launching copy again must show unlock prompt instead of auto-unlocking.
+  page = await start(copy);
+  await expect(page.locator("#password")).toBeVisible();
+  await quit();
+  await moveWithRetry(path.join(copy,"Data"),path.join(temp,"保留已有副本"));
   page = await start(copy);
   await expect(page.locator("#migrate")).toBeHidden();
   page = await unlock(page, true);
   state = await page.evaluate(() => window.calendar.snapshot());
   assert.equal(state.events.length,0);
   assert.equal(state.connections.length,0);
-  console.log("PASS extracted clean ZIP, fresh start, legacy safeStorage migration, original preserved, copied folder, new Chromium profile, wrong password, calendar, settings, credentials, backups and writes after move.");
+  console.log("PASS extracted clean ZIP, fresh start, legacy safeStorage migration, same-machine auto-unlock, new-machine password prompt, remember toggle, copied folder, wrong password, calendar, settings, credentials, backups and writes after move.");
 } finally {
   await quit();
   await rm(temp,{recursive:true,force:true,maxRetries:6,retryDelay:250});

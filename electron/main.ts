@@ -41,7 +41,7 @@ import { specialEvents } from "../src/shared/almanac";
 import { CalendarImports } from "./imports";
 import { calendarPrintHtml } from "../src/shared/print";
 import { OAuthAuthorization } from "./oauth";
-import { folderData, importHelper, runImportHelper, unlockFolder } from "./portable-profile";
+import { folderData, forgetDeviceUnlock, importHelper, runImportHelper, unlockFolder } from "./portable-profile";
 import { PortableFeishu, calendarScope } from "./portable-feishu";
 
 app.setName("FeiCalendar");
@@ -1424,6 +1424,17 @@ async function main() {
           },
         },
         { type: "separator" },
+        ...(folderData
+          ? [
+              {
+                label: "下次启动重新验证便携密码",
+                click: () => {
+                  if (folderData) void forgetDeviceUnlock(folderData).catch(() => {});
+                },
+              },
+              { type: "separator" as const },
+            ]
+          : []),
         {
           label: "退出飞历",
           click: () => {
