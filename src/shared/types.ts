@@ -173,6 +173,7 @@ export interface AppSnapshot {
 }
 
 export interface AuthStatus {
+  portable?: boolean;
   available: boolean;
   name?: string;
   message: string;
@@ -483,6 +484,7 @@ export interface PrintOptions {
 }
 
 export interface UpdateStatus {
+  folder?: boolean;
   phase:
     | "idle"
     | "checking"

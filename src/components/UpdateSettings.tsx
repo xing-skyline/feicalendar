@@ -68,7 +68,9 @@ export default function UpdateSettings({
         />
       </label>
       <p className="muted-text">
-        {status.canInstall
+        {status.folder
+          ? "下载 Windows 文件夹版 ZIP，解压到新位置。从托盘退出旧版后，把原有的 Data 文件夹复制过去，再打开新程序。"
+          : status.canInstall
           ? "下载完成后点击“退出并升级”，飞历会保存数据、替换便携版程序并重新打开。"
           : "请从项目 GitHub 发布页下载对应系统和芯片的新版，退出飞历后替换程序。"}
       </p>

@@ -12,7 +12,7 @@ import {
   nativeImage,
 } from "electron";
 import path from "node:path";
-import { existsSync, watch } from "node:fs";
+import { existsSync, mkdirSync, watch } from "node:fs";
 import { copyFile, mkdir, readFile, writeFile, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -40,6 +40,8 @@ import { specialEvents } from "../src/shared/almanac";
 import { CalendarImports } from "./imports";
 import { calendarPrintHtml } from "../src/shared/print";
 import { OAuthAuthorization } from "./oauth";
+import { folderData, importHelper, runImportHelper, unlockFolder } from "./portable-profile";
+import { PortableFeishu, calendarScope } from "./portable-feishu";
 
 app.setName("FeiCalendar");
 app.setAppUserModelId("cn.xingskyline.feicalendar");
@@ -57,10 +59,28 @@ app.commandLine.appendSwitch("disable-speech-api");
 app.commandLine.appendSwitch("disable-domain-reliability");
 app.commandLine.appendSwitch("disable-gpu-shader-disk-cache");
 app.commandLine.appendSwitch("js-flags", "--max-old-space-size=128 --optimize-for-size");
-if (process.env.FEICALENDAR_DATA_DIR)
-  app.setPath("userData", process.env.FEICALENDAR_DATA_DIR);
-const hasLock = app.requestSingleInstanceLock();
-if (!hasLock) app.quit();
+let profileReady = true;
+try {
+  if (folderData) {
+    const runtime = path.join(folderData, "Runtime");
+    mkdirSync(runtime, { recursive: true });
+    mkdirSync(path.join(runtime, "Crashpad"), { recursive: true });
+    app.setPath("userData", runtime);
+    app.setPath("sessionData", runtime);
+    app.setAppLogsPath(path.join(runtime, "logs"));
+    app.setPath("crashDumps", path.join(runtime, "Crashpad"));
+  } else if (process.env.FEICALENDAR_DATA_DIR) {
+    app.setPath("userData", process.env.FEICALENDAR_DATA_DIR);
+  }
+} catch {
+  profileReady = false;
+  dialog.showErrorBox("飞历无法打开数据目录", "请将整个便携文件夹解压到可写位置，再启动 FeiCalendar.exe。");
+  app.exit(1);
+}
+const hasLock = profileReady && !importHelper && app.requestSingleInstanceLock();
+if (importHelper) runImportHelper();
+else if (!hasLock) app.quit();
+let starting = true;
 let tray: Tray | null = null;
 let quitting = false;
 app.on("before-quit", () => {
@@ -103,7 +123,10 @@ async function main() {
       pendingNavigation = undefined;
     }
   }
-  const directory = app.getPath("userData");
+  const portable = folderData ? await unlockFolder(folderData) : undefined;
+  if (folderData && !portable) { app.quit(); return; }
+  if (portable) app.once("will-quit", () => portable.close());
+  const directory = folderData ? path.join(folderData, "Profile") : app.getPath("userData");
   const store = new Store(directory);
   await store.load();
   const backups = new Backups(directory);
@@ -196,8 +219,9 @@ async function main() {
     directory,
     version: app.getVersion(),
     assetSuffix:
-      process.platform === "darwin" ? `mac-${process.arch}.zip` : "win-x64.exe",
-    executable: app.isPackaged
+      process.platform === "darwin" ? `mac-${process.arch}.zip` : folderData ? "win-x64.zip" : "win-x64.exe",
+    folder: Boolean(folderData),
+    executable: app.isPackaged && !folderData
       ? process.env.PORTABLE_EXECUTABLE_FILE
       : undefined,
     changed: (status) => {
@@ -227,8 +251,11 @@ async function main() {
         "bin",
         binaryName,
       );
-  const feishu = new FeishuClient(binary);
-  const vault = new CredentialVault(directory);
+  const portableFeishu = portable ? new PortableFeishu(portable) : undefined;
+  const feishu = new FeishuClient(binary, portableFeishu && folderData ? {
+    auth: portableFeishu, directory: path.join(folderData, "Runtime", "lark-cli"),
+  } : undefined);
+  const vault = portable ?? new CredentialVault(directory);
   const service = new CalendarService(store, feishu, vault, (snapshot) => {
     broadcast("calendar:changed", snapshot);
     void desktop.apply(snapshot.settings).catch(() => {});
@@ -784,26 +811,30 @@ async function main() {
     "auth-status": () => feishu.authStatus(),
     "configure-app": (appId, appSecret) =>
       service.exclusive(async () => {
-        await feishu.call(
+        const validId = z.string().regex(/^cli_[a-zA-Z0-9]+$/).parse(appId);
+        const secret = z.string().min(10).max(500).parse(appSecret);
+        if (portableFeishu) await portableFeishu.configure(validId, secret);
+        else await feishu.call(
           [
             "config",
             "init",
             "--app-id",
-            z
-              .string()
-              .regex(/^cli_[a-zA-Z0-9]+$/)
-              .parse(appId),
+            validId,
             "--app-secret-stdin",
             "--brand",
             "feishu",
           ],
           undefined,
           45_000,
-          z.string().min(10).max(500).parse(appSecret) + "\n",
+          secret + "\n",
         );
         await service.settings({ feishuEnabled: false });
       }),
     "auth-start": async () => {
+      if (portableFeishu) {
+        const challenge = await portableFeishu.start();
+        return {...challenge, qr: await QRCode.toDataURL(challenge.url, {width: 220, margin: 1})};
+      }
       const challenge = await feishu.call<{
         verification_url?: string;
         verification_uri_complete?: string;
@@ -812,7 +843,7 @@ async function main() {
         "auth",
         "login",
         "--scope",
-        "calendar:calendar:read calendar:calendar.event:read calendar:calendar.event:create calendar:calendar.event:update calendar:calendar.event:delete offline_access",
+        calendarScope,
         "--no-wait",
       ]);
       const url =
@@ -826,7 +857,8 @@ async function main() {
       };
     },
     "auth-finish": async (code) => {
-      await feishu.call(
+      if (portableFeishu) await portableFeishu.finish(z.string().min(1).max(4000).parse(code));
+      else await feishu.call(
         [
           "auth",
           "login",
@@ -1017,7 +1049,7 @@ async function main() {
     process.env.FEICALENDAR_DISABLE_NOTIFICATIONS !== "1" &&
     Notification.isSupported();
 
-  if (process.platform === "win32" && app.isPackaged && !process.env.FEICALENDAR_DATA_DIR) {
+  if (process.platform === "win32" && app.isPackaged && !folderData && !process.env.FEICALENDAR_DATA_DIR) {
     const shortcut = path.join(
       app.getPath("appData"),
       "Microsoft",
@@ -1434,11 +1466,12 @@ if (hasLock)
   app
     .whenReady()
     .then(main)
+    .finally(() => { starting = false; })
     .catch((error) => {
       dialog.showErrorBox("飞历启动失败", String(error.message));
       app.quit();
     });
 // A tray-only session still owns reminders, synchronization and the capture shortcut.
 app.on("window-all-closed", () => {
-  if (!tray) app.quit();
+  if (!starting && !tray) app.quit();
 });

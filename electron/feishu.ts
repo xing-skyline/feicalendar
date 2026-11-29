@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { mkdir } from "node:fs/promises";
+import type { PortableFeishu } from "./portable-feishu";
 import { createHash } from "node:crypto";
 import type {
   AuthStatus,
@@ -106,14 +108,20 @@ export function toFeishu(event: CalendarEvent, creating = false) {
 }
 
 export class FeishuClient {
-  constructor(private binary: string) {}
+  constructor(private binary: string, private portable?: {auth: PortableFeishu; directory: string}) {}
 
-  call<T = Record<string, unknown>>(
+  async call<T = Record<string, unknown>>(
     args: string[],
     body?: unknown,
     timeout = 45_000,
     stdinText?: string,
   ): Promise<T> {
+    const env = {...globalThis.process.env};
+    if (this.portable) {
+      await mkdir(this.portable.directory, {recursive: true});
+      for (const key of ["LARKSUITE_CLI_APP_SECRET", "LARKSUITE_CLI_TENANT_ACCESS_TOKEN", "LARKSUITE_CLI_TENANT_ACCESS_TOKEN_SOURCE", "LARKSUITE_CLI_PROFILE"]) delete env[key];
+      Object.assign(env, await this.portable.auth.environment(), {LARKSUITE_CLI_CONFIG_DIR: this.portable.directory});
+    }
     return new Promise((resolve, reject) => {
       const formatArgs = args[0] === "config" ? [] : ["--json"];
       const process = spawn(
@@ -126,8 +134,9 @@ export class FeishuClient {
         {
           windowsHide: true,
           shell: false,
+          cwd: this.portable?.directory,
           env: {
-            ...globalThis.process.env,
+            ...env,
             LARKSUITE_CLI_NO_UPDATE_NOTIFIER: "1",
             LARKSUITE_CLI_NO_SKILLS_NOTIFIER: "1",
           },
@@ -186,6 +195,7 @@ export class FeishuClient {
   }
 
   async authStatus(): Promise<AuthStatus> {
+    if (this.portable) return this.portable.auth.status();
     try {
       const result = await this.call<{
         identities?: {

@@ -1,4 +1,4 @@
-import { readdir, rm, stat } from "node:fs/promises";
+import { readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const KEEP_LOCALES = new Set(["zh-CN.pak", "zh-TW.pak", "en-US.pak"]);
@@ -29,6 +29,8 @@ export default async function afterPack(context) {
 
   // 2. Strip unused WebGPU compiler DLLs on Windows (saves ~26 MB unpacked)
   if (context.electronPlatformName === "win32") {
+    if (process.env.FEICALENDAR_FOLDER_DIST === "1")
+      await writeFile(path.join(appOutDir, "FeiCalendar.portable"), "FeiCalendar folder profile v1\n");
     for (const binary of UNUSED_WIN_BINARIES) {
       const target = path.join(appOutDir, binary);
       const info = await stat(target).catch(() => null);

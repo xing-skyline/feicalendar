@@ -11,5 +11,9 @@ test-results/
 .runtime/
 calendar.json*
 connections.encrypted*
+portable-vault.json*
+**/Data/Profile/
+**/Data/Runtime/
+**/Data/.setup-*/
 .lark/
 .lark-cli/

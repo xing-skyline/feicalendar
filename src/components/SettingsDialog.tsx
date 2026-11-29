@@ -340,8 +340,9 @@ export default function SettingsDialog({
                 <details className="app-config">
                   <summary>配置飞书自建应用</summary>
                   <p className="muted-text">
-                    填写已启用并发布日历权限的应用。保存后会更新本机 lark-cli
-                    的应用配置，需要重新授权飞书账号。
+                    {auth?.portable
+                      ? "应用信息和本次授权的凭据由便携密码加密，随 Data 文件夹迁移。更换应用后需要重新扫码。"
+                      : "填写已启用并发布日历权限的应用。保存后会更新本机 lark-cli 的应用配置，需要重新授权飞书账号。"}
                   </p>
                   <button
                     className="text-button"

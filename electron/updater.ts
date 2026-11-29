@@ -180,6 +180,7 @@ export class PortableUpdater {
       version: string;
       executable?: string;
       assetSuffix?: string;
+      folder?: boolean;
       changed: (state: UpdateStatus) => void;
       fetch?: typeof fetch;
     },
@@ -188,6 +189,7 @@ export class PortableUpdater {
     this.status = {
       phase: "idle",
       currentVersion: options.version,
+      folder: options.folder,
       canInstall: Boolean(options.executable && process.platform === "win32"),
     };
   }
@@ -289,8 +291,14 @@ export class PortableUpdater {
       return Promise.resolve(this.status);
     return this.run(async () => {
       this.set({ phase: "checking", error: undefined, progress: undefined });
+      const metadata = JSON.parse(await this.small(RELEASE_API, 1024 * 1024, true));
+      // Older releases have only a single EXE. No ZIP is needed to report "up to date".
+      if (this.options.folder && !metadata.draft && !metadata.prerelease &&
+          compareVersions(metadata.tag_name, this.options.version) <= 0) {
+        return this.set({phase: "latest", checkedAt: new Date().toISOString()});
+      }
       const release = parseRelease(
-        JSON.parse(await this.small(RELEASE_API, 1024 * 1024, true)),
+        metadata,
         this.options.assetSuffix,
       );
       this.release = release;

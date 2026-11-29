@@ -31,14 +31,18 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run dist
+      - run: npm run test:folder
+      - run: npm run dist:single
       - name: Publish verified assets
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $asset = "FeiCalendar-$version-win-x64.exe"
-          $hash = (Get-FileHash -LiteralPath "release/$asset" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $asset" | Set-Content -LiteralPath release/SHA256SUMS.txt -Encoding utf8NoBOM
-          gh release create "v$version" "release/$asset" release/SHA256SUMS.txt --verify-tag --title "FeiCalendar $version" --generate-notes
+          $base = "FeiCalendar-$version-win-x64"
+          @("$base.zip", "$base.exe") | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath "release/$_" -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $_"
+          } | Set-Content -LiteralPath release/SHA256SUMS.txt -Encoding utf8NoBOM
+          gh release create "v$version" "release/$base.zip" "release/$base.exe" release/SHA256SUMS.txt --verify-tag --title "FeiCalendar $version" --generate-notes
           if ($LASTEXITCODE -ne 0) { throw 'GitHub release publishing failed.' }
