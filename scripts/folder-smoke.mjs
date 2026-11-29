@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cp, mkdtemp, readFile, readdir, rename, rm, mkdir, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, open, readFile, readdir, rename, rm, mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect } from "@playwright/test";
@@ -34,7 +34,11 @@ async function unlock(page, create) {
 }
 try {
   await mkdir(first);
-  execFileSync("tar.exe", ["-xf", zip, "-C", first], {windowsHide: true});
+  // Pass Unicode paths through Node's Windows file APIs, including on non-Chinese runners.
+  const archive = await open(zip, "r");
+  try {
+    execFileSync("tar.exe", ["-xf", "-"], { cwd: first, windowsHide: true, stdio: [archive.fd, "ignore", "pipe"] });
+  } finally { await archive.close(); }
   assert(!(await readdir(first)).includes("Data"), "distribution must have no profile");
   const marker = path.join(first, "FeiCalendar.portable");
   const originalMarker = await readFile(marker);

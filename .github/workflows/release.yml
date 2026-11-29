@@ -18,6 +18,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -26,7 +28,15 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($env:GITHUB_REF -ne "refs/tags/v$version") { throw 'Run this workflow on the tag matching package.json version.' }
+          $tag = "refs/tags/v$version"
+          if ($env:GITHUB_REF -ne $tag) {
+            if ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:GITHUB_REF -ne 'refs/heads/main') {
+              throw 'Select the matching version tag or main.'
+            }
+            # Retry a tagged release after fixing its smoke test or the workflow.
+            git diff --quiet $tag HEAD -- . ':(exclude).github/workflows/release.yml' ':(exclude)scripts/folder-smoke.mjs'
+            if ($LASTEXITCODE -ne 0) { throw 'Application source or packaging differs from the release tag.' }
+          }
       - run: npm ci
       - run: npm run check
       - run: npm test
