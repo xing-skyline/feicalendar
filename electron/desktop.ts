@@ -2,6 +2,14 @@ import { BrowserWindow, screen, app, type Rectangle } from "electron";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Settings } from "../src/shared/types";
+import {
+  clampDesktopBounds,
+  defaultDesktopBounds,
+  desktopLayoutOf,
+  parseSavedDesktopBounds,
+  serializeDesktopBounds,
+  type DesktopLayout,
+} from "../src/shared/desktop-layout";
 import { DesktopHost } from "./desktop-native";
 
 export class DesktopPanel {
@@ -10,6 +18,8 @@ export class DesktopPanel {
   private movement?: ReturnType<typeof setInterval>;
   private recovery?: ReturnType<typeof setInterval>;
   private bounds?: Rectangle;
+  private layouts: Partial<Record<DesktopLayout, Rectangle>> = {};
+  private loaded = false;
   private opening?: Promise<void>;
   private settings!: Settings;
   private stopped = false;
@@ -30,17 +40,29 @@ export class DesktopPanel {
   }
   async apply(settings: Settings) {
     if (this.opening) await this.opening.catch(() => {});
+    const previousLayout = this.settings
+      ? desktopLayoutOf(this.settings.desktopView)
+      : undefined;
+    const nextLayout = desktopLayoutOf(settings.desktopView);
     const modeChanged =
       this.settings && this.settings.desktopMode !== settings.desktopMode;
     const displayChanged =
       this.settings && this.settings.desktopDisplay !== settings.desktopDisplay;
-    const layoutChanged =
-      this.settings &&
-      this.settings.desktopView !== settings.desktopView &&
-      settings.desktopView === "grid";
+    const layoutChanged = Boolean(
+      previousLayout && previousLayout !== nextLayout,
+    );
+    if (layoutChanged && previousLayout) {
+      const current = this.host?.bounds() || this.bounds;
+      if (current) this.layouts[previousLayout] = current;
+    }
     this.settings = { ...settings };
     if (modeChanged) this.close();
-    if (displayChanged || layoutChanged) this.reset();
+    if (displayChanged) {
+      this.layouts = {};
+      this.reset();
+    } else if (layoutChanged) {
+      this.switchLayout(nextLayout);
+    }
     if (!settings.desktopEnabled) {
       this.close();
       return;
@@ -52,58 +74,58 @@ export class DesktopPanel {
     });
     return this.opening;
   }
-  private defaultBounds(): Rectangle {
+  private layout(): DesktopLayout {
+    return desktopLayoutOf(this.settings?.desktopView);
+  }
+  private targetArea(): Rectangle {
     const display =
       screen
         .getAllDisplays()
         .find((item) => String(item.id) === this.settings.desktopDisplay) ||
       screen.getPrimaryDisplay();
-    const area = display.workArea;
-    const width =
-      this.settings.desktopView === "grid"
-        ? Math.min(1100, area.width - 48)
-        : 380;
-    return {
-      x: area.x + area.width - width - 24,
-      y: area.y + 28,
-      width,
-      height: Math.min(650, area.height - 56),
-    };
+    return display.workArea;
   }
-  private clamp(bounds: Rectangle) {
+  private defaultBounds(layout: DesktopLayout = this.layout()): Rectangle {
+    return defaultDesktopBounds(this.targetArea(), layout);
+  }
+  private clamp(
+    bounds: Rectangle,
+    layout: DesktopLayout = this.layout(),
+  ): Rectangle {
     const area = screen.getDisplayMatching(bounds).workArea;
-    const width = Math.min(Math.max(320, bounds.width), area.width);
-    const height = Math.min(Math.max(360, bounds.height), area.height);
-    return {
-      x: Math.round(
-        Math.min(Math.max(bounds.x, area.x), area.x + area.width - width),
-      ),
-      y: Math.round(
-        Math.min(Math.max(bounds.y, area.y), area.y + area.height - height),
-      ),
-      width,
-      height,
-    };
+    return clampDesktopBounds(bounds, area, layout);
+  }
+  private switchLayout(layout: DesktopLayout) {
+    const next = this.layouts[layout] || this.defaultBounds(layout);
+    this.bounds = this.clamp(next, layout);
+    this.layouts[layout] = this.bounds;
+    this.host?.place(this.bounds);
+    void this.saveBounds();
+  }
+  private async loadLayouts() {
+    if (this.loaded) return;
+    this.loaded = true;
+    try {
+      const saved = JSON.parse(
+        await readFile(
+          path.join(this.directory, "desktop-panel.json"),
+          "utf8",
+        ),
+      );
+      this.layouts = parseSavedDesktopBounds(saved);
+    } catch {
+      /* Position is optional; recover on the primary display. */
+    }
   }
   private async create() {
-    if (!this.bounds) {
-      try {
-        const saved = JSON.parse(
-          await readFile(
-            path.join(this.directory, "desktop-panel.json"),
-            "utf8",
-          ),
-        );
-        if (
-          [saved.x, saved.y, saved.width, saved.height].every(Number.isFinite)
-        )
-          this.bounds = saved;
-      } catch {
-        /* Position is optional; recover on the primary display. */
-      }
-    }
+    await this.loadLayouts();
     if (this.stopped || !this.settings.desktopEnabled) return;
-    this.bounds = this.clamp(this.bounds || this.defaultBounds());
+    const layout = this.layout();
+    this.bounds = this.clamp(
+      this.layouts[layout] || this.defaultBounds(layout),
+      layout,
+    );
+    this.layouts[layout] = this.bounds;
     const panel = new BrowserWindow({
       ...this.bounds,
       frame: false,
@@ -171,7 +193,9 @@ export class DesktopPanel {
     this.changed();
   }
   reset() {
-    this.bounds = this.defaultBounds();
+    const layout = this.layout();
+    this.bounds = this.defaultBounds(layout);
+    this.layouts[layout] = this.bounds;
     this.host?.place(this.bounds);
     void this.saveBounds();
   }
@@ -180,6 +204,7 @@ export class DesktopPanel {
     if (!this.window || !this.host || this.settings.desktopLocked) return;
     const origin = screen.getCursorScreenPoint();
     const bounds = this.host.bounds();
+    const layout = this.layout();
     this.movement = setInterval(() => {
       if (!this.host) return;
       const cursor = screen.getCursorScreenPoint();
@@ -188,7 +213,8 @@ export class DesktopPanel {
       const next = resize
         ? { ...bounds, width: bounds.width + dx, height: bounds.height + dy }
         : { ...bounds, x: bounds.x + dx, y: bounds.y + dy };
-      this.bounds = this.clamp(next);
+      this.bounds = this.clamp(next, layout);
+      this.layouts[layout] = this.bounds;
       this.host.place(this.bounds);
     }, 16);
   }
@@ -201,7 +227,7 @@ export class DesktopPanel {
     if (this.bounds)
       await writeFile(
         path.join(this.directory, "desktop-panel.json"),
-        JSON.stringify(this.bounds),
+        JSON.stringify(serializeDesktopBounds(this.bounds, this.layouts)),
       ).catch(() => {});
   }
   close() {

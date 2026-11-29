@@ -94,7 +94,10 @@ export class DesktopHost {
   }
   place(bounds: Rectangle) {
     if (!this.embedded) {
+      const wasResizable = this.window.isResizable();
+      if (!wasResizable) this.window.setResizable(true);
       this.window.setBounds(bounds);
+      if (!wasResizable) this.window.setResizable(false);
       return;
     }
     const physical = screen.dipToScreenRect(null, bounds);

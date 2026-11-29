@@ -85,6 +85,8 @@ export default function DesktopSettings({
           }
         >
           <option value="month">月历与当日日程</option>
+          <option value="week">周视图（本周七天）</option>
+          <option value="day">日视图（当日时间线）</option>
           <option value="agenda">未来两周日程清单</option>
           <option value="grid">大月历，日期格内显示日程</option>
         </select>

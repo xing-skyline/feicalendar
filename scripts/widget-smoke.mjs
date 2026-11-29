@@ -223,6 +223,36 @@ try {
   await panel.getByRole("button", { name: "日程清单", exact: true }).click();
   await expect(panel.locator(".desktop-month")).toHaveCount(0);
   await expect(panel.getByText("未来两周", { exact: true })).toBeVisible();
+  // Verify switching to 大月历 expands window and switching back restores compact size.
+  const compactBeforeGrid = await bounds();
+  await panel.getByRole("button", { name: "大月历", exact: true }).click();
+  await expect(panel.locator(".desktop-grid-day")).toHaveCount(42);
+  await expect
+    .poll(async () => (await bounds()).width)
+    .toBeGreaterThanOrEqual(700);
+  await panel.getByRole("button", { name: "周", exact: true }).click();
+  await expect(panel.locator(".desktop-week-pill-day")).toHaveCount(7);
+  await expect(panel.locator(".desktop-week-day-group")).toHaveCount(7);
+  await expect
+    .poll(async () => (await bounds()).width)
+    .toBe(compactBeforeGrid.width);
+  await panel.getByRole("button", { name: "日", exact: true }).click();
+  await expect(panel.locator(".desktop-day-hero")).toBeVisible();
+  await expect(panel.locator(".desktop-day-badge")).toBeVisible();
+  // Verify adding & completing a todo directly from the desktop widget.
+  const todoInput = panel.getByLabel("桌面快速添加待办", { exact: true });
+  await todoInput.fill("桌面直接新增待办验证");
+  await todoInput.press("Enter");
+  await expect(panel.getByText("桌面直接新增待办验证", { exact: true })).toBeVisible();
+  await panel.getByLabel("完成待办 桌面直接新增待办验证", { exact: true }).click();
+  await expect
+    .poll(
+      async () =>
+        (await page.evaluate(() => window.calendar.snapshot())).tasks?.find(
+          (item) => item.title === "桌面直接新增待办验证",
+        )?.completed,
+    )
+    .toBe(true);
   await panel.getByLabel("桌面外观设置").click();
   await expect(page.getByLabel("开启桌面日历", { exact: true })).toBeChecked();
   await page.getByRole("button", { name: "软件更新", exact: true }).click();
@@ -309,9 +339,12 @@ try {
     await readFile(path.join(directory, "calendar.json"), "utf8"),
   );
   expect(saved.events).toHaveLength(1);
+  expect(saved.tasks).toHaveLength(1);
+  expect(saved.tasks[0].title).toBe("桌面直接新增待办验证");
+  expect(saved.tasks[0].completed).toBe(true);
   expect(saved.settings.autoCheckUpdates).toBe(false);
   console.log(
-    `PASS desktop panel (${expectedEmbedded}), month/agenda, color/theme/opacity, shared CRUD, tray hide/show, teaching weeks and restart persistence`,
+    `PASS desktop panel (${expectedEmbedded}), month/week/day/agenda/grid resize restore, desktop todos, color/theme/opacity, shared CRUD, tray hide/show, teaching weeks and restart persistence`,
   );
 } finally {
   await application?.close();

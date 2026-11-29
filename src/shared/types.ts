@@ -10,6 +10,14 @@ export const CALENDAR_VIEWS = [
   "listMonth",
 ] as const;
 export type CalendarView = (typeof CALENDAR_VIEWS)[number];
+export const DESKTOP_VIEWS = [
+  "month",
+  "week",
+  "day",
+  "agenda",
+  "grid",
+] as const;
+export type DesktopView = (typeof DESKTOP_VIEWS)[number];
 
 export interface CalendarSource {
   id: string;
@@ -117,7 +125,7 @@ export interface Settings {
   calendarView: CalendarView;
   closeToTray: boolean;
   desktopEnabled: boolean;
-  desktopView: "month" | "agenda" | "grid";
+  desktopView: DesktopView;
   desktopMode: "embedded" | "floating" | "topmost";
   desktopDisplay: string;
   desktopCalendarIds: string[] | null;

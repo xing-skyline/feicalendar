@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CALENDAR_VIEWS } from "../src/shared/types";
+import { CALENDAR_VIEWS, DESKTOP_VIEWS } from "../src/shared/types";
 
 export const text = z.string().max(20_000);
 export const id = z.string().min(1).max(3000);
@@ -67,7 +67,7 @@ export const settingsSchema = z.object({
   calendarView: z.enum(CALENDAR_VIEWS).optional(),
   closeToTray: z.boolean().optional(),
   desktopEnabled: z.boolean().optional(),
-  desktopView: z.enum(["month", "agenda", "grid"]).optional(),
+  desktopView: z.enum(DESKTOP_VIEWS).optional(),
   desktopMode: z.enum(["embedded", "floating", "topmost"]).optional(),
   desktopDisplay: z.string().max(100).optional(),
   desktopCalendarIds: z.array(id).max(1000).nullable().optional(),

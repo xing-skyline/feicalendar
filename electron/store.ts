@@ -10,7 +10,7 @@ import {
 import { constants } from "node:fs";
 import path from "node:path";
 import type { AppSnapshot } from "../src/shared/types";
-import { CALENDAR_VIEWS } from "../src/shared/types";
+import { CALENDAR_VIEWS, DESKTOP_VIEWS } from "../src/shared/types";
 
 export function emptyState(): AppSnapshot {
   return {
@@ -105,6 +105,9 @@ export class Store {
     state.settings = { ...emptyState().settings, ...state.settings };
     if (!CALENDAR_VIEWS.includes(state.settings.calendarView)) {
       state.settings.calendarView = "timeGridWeek";
+    }
+    if (!DESKTOP_VIEWS.includes(state.settings.desktopView)) {
+      state.settings.desktopView = "month";
     }
     return state;
   }

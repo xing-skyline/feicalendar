@@ -27,6 +27,7 @@ import { Backups, encryptBackup, decryptBackup } from "./backups";
 import { exportICS } from "./subscriptions";
 import { expandLocalEvents } from "../src/shared/recurrence";
 import type { CalendarEvent, CalendarNavigation, Connection, DateRange, TrayView } from "../src/shared/types";
+import { DESKTOP_VIEWS } from "../src/shared/types";
 import {
   text,
   id,
@@ -1004,6 +1005,9 @@ async function main() {
         "navigate",
         "save-event",
         "delete-event",
+        "save-task",
+        "delete-task",
+        "schedule-task",
         "save-template",
         "reminder-rule",
         "open-external",
@@ -1017,7 +1021,8 @@ async function main() {
       if (source === desktop.window && name === "settings") {
         args[0] = z
           .object({
-            desktopView: z.enum(["month", "agenda", "grid"]).optional(),
+            desktopView: z.enum(DESKTOP_VIEWS).optional(),
+            desktopLocked: z.boolean().optional(),
           })
           .parse(args[0]);
       }
